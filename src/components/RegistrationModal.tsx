@@ -257,6 +257,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     setIsVerifying(true);
     const nowIso = new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
     const profile: RegisteredUserProfile = {
+      id: `usr_${Date.now()}`,
       name: name.trim(),
       age: parseInt(age, 10),
       contact: contact.trim(),
@@ -266,42 +267,76 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     };
 
     try {
-      const ADMIN_EMAIL = 'duta070905@gmail.com';
+      const ADMIN_TOKEN = '5c6b4122d89cfc1d126427ba27ec8d3d';
+
+      // 0. Simpan akun terdaftar ke server agar saat login cocok bisa masuk langsung tanpa daftar ulang
+      let savedProfile: RegisteredUserProfile = profile;
+      try {
+        const regRes = await fetch('/api/accounts/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(profile)
+        });
+        const regData = await regRes.json().catch(() => null);
+        if (regRes.ok && regData?.success && regData?.account) {
+          savedProfile = regData.account;
+        }
+      } catch (serverRegErr) {
+        console.warn('Server account registration warning:', serverRegErr);
+      }
 
       // 1. Kirim data pendaftar ke Gmail Pembuat Aplikasi via Server
       fetch('/api/notify-admin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(profile)
+        body: JSON.stringify(savedProfile)
       }).catch((err) => console.warn('Server notify-admin error:', err));
 
       // 2. Kirim data pendaftar ke FormSubmit AJAX Admin sebagai jaminan terkirim
-      fetch(`https://formsubmit.co/ajax/${ADMIN_EMAIL}`, {
+      fetch(`https://formsubmit.co/ajax/${ADMIN_TOKEN}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({
-          _subject: `🎉 Pendaftar Baru MinaNihongo: ${profile.name} (${profile.age} Tahun) [${profile.contactType === 'email' ? 'Email' : 'No. HP'}]`,
-          nama_pendaftar: profile.name,
-          usia: `${profile.age} Tahun`,
-          kontak_pendaftar: profile.contact,
-          metode_kontak: profile.contactType === 'email' ? 'Email (Gmail)' : 'Nomor HP',
+          _subject: `🎉 Pendaftar Baru MinaNihongo: ${savedProfile.name} (${savedProfile.age} Tahun) [${savedProfile.contactType === 'email' ? 'Email' : 'No. HP'}]`,
+          nama_pendaftar: savedProfile.name,
+          usia: `${savedProfile.age} Tahun`,
+          kontak_pendaftar: savedProfile.contact,
+          metode_kontak: savedProfile.contactType === 'email' ? 'Email (Gmail)' : 'Nomor HP',
           status: 'TERVERIFIKASI (OTP Valid)',
-          waktu_daftar: profile.registeredAt,
+          waktu_daftar: savedProfile.registeredAt,
           aplikasi: 'MinaNihongo - Pembelajaran Bahasa Jepang Interaktif',
           _captcha: 'false',
           _template: 'table'
         })
       }).catch((err) => console.warn('Direct admin notification error:', err));
 
-      // 3. Simpan data di local storage
-      localStorage.setItem('minanihongo_registered_user', JSON.stringify(profile));
-      localStorage.setItem('minanihongo_registered_name', profile.name);
+      // 3. Simpan data sesi aktif & cadangan lokal diam-diam
+      localStorage.setItem('minanihongo_registered_user', JSON.stringify(savedProfile));
+      localStorage.setItem('minanihongo_registered_name', savedProfile.name);
+      try {
+        const existingAccountsStr = localStorage.getItem('minanihongo_local_accounts') || '[]';
+        let existingAccounts: any[] = [];
+        try {
+          existingAccounts = JSON.parse(existingAccountsStr);
+          if (!Array.isArray(existingAccounts)) existingAccounts = [];
+        } catch {}
+        const existsIndex = existingAccounts.findIndex((acc: any) =>
+          acc.contact?.toLowerCase() === savedProfile.contact.toLowerCase() ||
+          (acc.email && acc.email.toLowerCase() === savedProfile.contact.toLowerCase())
+        );
+        if (existsIndex >= 0) {
+          existingAccounts[existsIndex] = savedProfile;
+        } else {
+          existingAccounts.push(savedProfile);
+        }
+        localStorage.setItem('minanihongo_local_accounts', JSON.stringify(existingAccounts));
+      } catch {}
 
       setStep('success');
 
       // 4. Delay transition to let user see the success checkmark
       setTimeout(() => {
-        onSuccess(profile);
+        onSuccess(savedProfile);
       }, 1500);
     } catch (err) {
       console.warn('Post-registration error:', err);

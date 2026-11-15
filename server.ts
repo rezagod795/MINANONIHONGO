@@ -1,44 +1,108 @@
-import express, { Request, Response } from 'express';
+import express from 'express';
+import type { Request, Response } from 'express';
 import path from 'path';
 import fs from 'fs';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // In-Memory Cache to prevent duplicate GCP TTS API calls for identical words
 const ttsCache = new Map<string, Buffer>();
 
-// File-backed persistent storage for registered user accounts
-const ACCOUNTS_FILE = path.join(process.cwd(), 'registered_accounts.json');
-
-function getRegisteredAccounts(): any[] {
-  try {
-    if (fs.existsSync(ACCOUNTS_FILE)) {
-      const data = fs.readFileSync(ACCOUNTS_FILE, 'utf-8');
-      return JSON.parse(data);
-    }
-  } catch (e) {
-    console.warn("Could not read accounts file:", e);
-  }
-  return [];
+// Server-side Account Storage (persisted to disk so login matches without re-registering)
+interface ServerAccountRecord {
+  id: string;
+  name: string;
+  age: number;
+  contact: string;
+  contactType: 'email' | 'phone';
+  registeredAt: string;
+  verified: boolean;
+  xp?: number;
+  profileLevel?: number;
+  updatedAt?: string;
 }
 
-function saveRegisteredAccount(newAccount: any) {
-  try {
-    const accounts = getRegisteredAccounts();
-    const cleanContact = (newAccount.contact || '').trim().toLowerCase();
-    const existingIndex = accounts.findIndex(
-      (a: any) => (a.contact || '').trim().toLowerCase() === cleanContact
-    );
-    if (existingIndex >= 0) {
-      accounts[existingIndex] = { ...accounts[existingIndex], ...newAccount };
-    } else {
-      accounts.push(newAccount);
+const accountsStore = new Map<string, ServerAccountRecord>();
+
+function resolveAccountsFilePath(): string {
+  const candidates = [
+    path.resolve(process.cwd(), '.data', 'accounts.json'),
+    path.resolve('/tmp', 'minanihongo_accounts.json'),
+  ];
+  for (const filePath of candidates) {
+    try {
+      const dir = path.dirname(filePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      // Verify directory is writable
+      fs.accessSync(dir, fs.constants.W_OK);
+      return filePath;
+    } catch {
+      // Try next candidate
     }
-    fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(accounts, null, 2), 'utf-8');
-    return true;
-  } catch (e) {
-    console.warn("Could not save account to file:", e);
-    return false;
+  }
+  return candidates[1];
+}
+
+const ACCOUNTS_FILE_PATH = resolveAccountsFilePath();
+
+function normalizeAccountKey(rawIdentifier: string, typeHint?: 'email' | 'phone'): string {
+  const trimmed = String(rawIdentifier || '').trim();
+  if (!trimmed) return '';
+
+  const isEmail = typeHint === 'email' || trimmed.includes('@');
+  if (isEmail) {
+    return `email:${trimmed.toLowerCase()}`;
+  }
+
+  let digits = trimmed.replace(/\D/g, '');
+  if (!digits) {
+    return `raw:${trimmed.toLowerCase()}`;
+  }
+  if (digits.startsWith('0')) {
+    digits = `62${digits.slice(1)}`;
+  } else if (digits.startsWith('8')) {
+    digits = `62${digits}`;
+  }
+  return `phone:${digits}`;
+}
+
+function loadAccountsFromDisk() {
+  try {
+    if (fs.existsSync(ACCOUNTS_FILE_PATH)) {
+      const raw = fs.readFileSync(ACCOUNTS_FILE_PATH, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && item.contact) {
+            const key = normalizeAccountKey(item.contact, item.contactType);
+            if (key) accountsStore.set(key, item);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to load accounts store from disk:', err);
   }
 }
+
+function saveAccountsToDisk() {
+  try {
+    const dir = path.dirname(ACCOUNTS_FILE_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const list = Array.from(accountsStore.values());
+    fs.writeFileSync(ACCOUNTS_FILE_PATH, JSON.stringify(list, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('Failed to persist accounts store to disk:', err);
+  }
+}
+
+loadAccountsFromDisk();
 
 async function startServer() {
   const app = express();
@@ -48,6 +112,123 @@ async function startServer() {
   // API Route: Health check & Cloud Run probes
   app.get(['/api/health', '/healthz', '/_health'], (req: Request, res: Response) => {
     res.json({ status: 'ok', server: 'full-stack' });
+  });
+
+  // API Route: Simpan akun terdaftar ke server (tidak diekspos ke publik)
+  app.post('/api/accounts/register', (req: Request, res: Response) => {
+    try {
+      const { id, name, age, contact, contactType, registeredAt, verified, xp, profileLevel } = req.body || {};
+      const cleanName = String(name || '').trim();
+      const cleanContact = String(contact || '').trim();
+
+      if (!cleanName || !cleanContact) {
+        return res.status(400).json({ success: false, error: 'Nama dan kontak wajib diisi.' });
+      }
+
+      const resolvedType: 'email' | 'phone' =
+        contactType === 'phone' || (!cleanContact.includes('@') && /^[0-9+\s-]+$/.test(cleanContact))
+          ? 'phone'
+          : 'email';
+
+      const key = normalizeAccountKey(cleanContact, resolvedType);
+      if (!key) {
+        return res.status(400).json({ success: false, error: 'Format kontak tidak valid.' });
+      }
+
+      const existing = accountsStore.get(key);
+      const record: ServerAccountRecord = {
+        id: existing?.id || id || `usr_${Date.now()}`,
+        name: cleanName,
+        age: typeof age === 'number' && !isNaN(age) ? age : parseInt(String(age || '20'), 10) || 20,
+        contact: cleanContact,
+        contactType: resolvedType,
+        registeredAt: existing?.registeredAt || registeredAt || new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
+        verified: verified !== false,
+        xp: typeof xp === 'number' ? xp : existing?.xp,
+        profileLevel: typeof profileLevel === 'number' ? profileLevel : existing?.profileLevel,
+        updatedAt: new Date().toISOString(),
+      };
+
+      accountsStore.set(key, record);
+      saveAccountsToDisk();
+
+      return res.json({ success: true, account: record });
+    } catch (err: any) {
+      console.error('Error in /api/accounts/register:', err);
+      return res.status(500).json({ success: false, error: 'Gagal menyimpan akun di server.' });
+    }
+  });
+
+  // API Route: Cek kecocokan akun saat login langsung tanpa daftar ulang
+  app.post('/api/accounts/login', (req: Request, res: Response) => {
+    try {
+      const { identifier } = req.body || {};
+      const cleanInput = String(identifier || '').trim();
+
+      if (!cleanInput) {
+        return res.status(400).json({ success: false, error: 'Silakan masukkan Email atau Nomor HP akun Anda.' });
+      }
+
+      const key = normalizeAccountKey(cleanInput);
+      let matched = accountsStore.get(key);
+
+      // Fallback exact lowercase contact match
+      if (!matched) {
+        const lower = cleanInput.toLowerCase();
+        for (const acc of accountsStore.values()) {
+          if (acc.contact.trim().toLowerCase() === lower) {
+            matched = acc;
+            break;
+          }
+        }
+      }
+
+      if (!matched || matched.verified === false) {
+        return res.status(404).json({
+          success: false,
+          error: 'Akun belum terdaftar! Anda harus melakukan pendaftaran akun terlebih dahulu sebelum bisa masuk.',
+        });
+      }
+
+      return res.json({ success: true, account: matched });
+    } catch (err: any) {
+      console.error('Error in /api/accounts/login:', err);
+      return res.status(500).json({ success: false, error: 'Terjadi kesalahan saat memeriksa akun di server.' });
+    }
+  });
+
+  // API Route: Perbarui profil / XP akun yang tersimpan di server
+  app.post('/api/accounts/update', (req: Request, res: Response) => {
+    try {
+      const { contact, contactType, name, age, xp, profileLevel } = req.body || {};
+      const cleanContact = String(contact || '').trim();
+      if (!cleanContact) {
+        return res.status(400).json({ success: false, error: 'Kontak akun diperlukan.' });
+      }
+
+      const key = normalizeAccountKey(cleanContact, contactType);
+      const existing = accountsStore.get(key);
+      if (!existing) {
+        return res.status(404).json({ success: false, error: 'Akun tidak ditemukan di server.' });
+      }
+
+      const updated: ServerAccountRecord = {
+        ...existing,
+        ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}),
+        ...(typeof age === 'number' && !isNaN(age) ? { age } : {}),
+        ...(typeof xp === 'number' ? { xp } : {}),
+        ...(typeof profileLevel === 'number' ? { profileLevel } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+
+      accountsStore.set(key, updated);
+      saveAccountsToDisk();
+
+      return res.json({ success: true, account: updated });
+    } catch (err: any) {
+      console.error('Error in /api/accounts/update:', err);
+      return res.status(500).json({ success: false, error: 'Gagal memperbarui akun di server.' });
+    }
   });
 
   // API Route: Kirim OTP ke Pengguna (Email / FormSubmit)
@@ -92,12 +273,12 @@ async function startServer() {
   app.post('/api/notify-admin', async (req: Request, res: Response) => {
     try {
       const { name, age, contact, type, contactType, registeredAt, verified } = req.body;
-      const ADMIN_EMAIL = 'duta070905@gmail.com';
+      const ADMIN_TOKEN = '5c6b4122d89cfc1d126427ba27ec8d3d';
       const contactMethod = (contactType === 'phone' || type === 'phone') ? 'Nomor HP' : 'Email (Gmail)';
 
       // Kirim notifikasi data pendaftar ke Gmail Admin
       try {
-        await fetch(`https://formsubmit.co/ajax/${ADMIN_EMAIL}`, {
+        await fetch(`https://formsubmit.co/ajax/${ADMIN_TOKEN}`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -124,89 +305,6 @@ async function startServer() {
     } catch (err: any) {
       console.error("Error in /api/notify-admin:", err);
       return res.status(500).json({ error: "Gagal mengirim notifikasi admin", details: err.message });
-    }
-  });
-
-  // API Route: Registrasi Akun Resmi (Menyimpan data pendaftar & kirim notifikasi)
-  app.post('/api/accounts/register', async (req: Request, res: Response) => {
-    try {
-      const { name, age, contact, contactType, id, registeredAt, verified } = req.body;
-      if (!name || !contact) {
-        return res.status(400).json({ success: false, error: "Nama dan Kontak wajib diisi." });
-      }
-
-      const accountData = {
-        id: id || `usr_${Date.now()}`,
-        name: String(name).trim(),
-        age: parseInt(String(age), 10) || 20,
-        contact: String(contact).trim(),
-        contactType: contactType === 'phone' ? 'phone' : 'email',
-        registeredAt: registeredAt || new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
-        verified: !!verified
-      };
-
-      saveRegisteredAccount(accountData);
-
-      // Trigger admin notification email
-      const ADMIN_EMAIL = 'duta070905@gmail.com';
-      fetch(`https://formsubmit.co/ajax/${ADMIN_EMAIL}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({
-          _subject: `🎉 Pendaftar Baru MinaNihongo: ${accountData.name} (${accountData.age} Thn) [${accountData.contactType === 'phone' ? 'No. HP' : 'Email'}]`,
-          nama: accountData.name,
-          usia: `${accountData.age} Tahun`,
-          kontak: accountData.contact,
-          tipe_kontak: accountData.contactType === 'phone' ? 'Nomor HP' : 'Email (Gmail)',
-          status_verifikasi: 'TERVERIFIKASI (OTP Valid)',
-          waktu_pendaftaran: accountData.registeredAt,
-          aplikasi: 'MinaNihongo - Aplikasi Belajar Bahasa Jepang',
-          _captcha: 'false',
-          _template: 'table'
-        })
-      }).catch((e) => console.warn('FormSubmit auto notify error:', e));
-
-      return res.json({ success: true, account: accountData });
-    } catch (err: any) {
-      console.error("Error in /api/accounts/register:", err);
-      return res.status(500).json({ success: false, error: "Gagal menyimpan akun", details: err.message });
-    }
-  });
-
-  // API Route: Verifikasi Akun Terdaftar (Cek apakah kontak sudah pernah didaftarkan)
-  app.get('/api/accounts/check', (req: Request, res: Response) => {
-    try {
-      const contactQuery = String(req.query.contact || '').trim().toLowerCase();
-      if (!contactQuery) {
-        return res.status(400).json({ registered: false, error: "Parameter contact diperlukan" });
-      }
-
-      const accounts = getRegisteredAccounts();
-      const matched = accounts.find((acc: any) => {
-        const accContact = (acc.contact || '').trim().toLowerCase();
-        const accName = (acc.name || '').trim().toLowerCase();
-        return accContact === contactQuery || accName === contactQuery;
-      });
-
-      if (matched) {
-        return res.json({
-          registered: true,
-          account: {
-            id: matched.id,
-            name: matched.name,
-            age: matched.age,
-            contact: matched.contact,
-            contactType: matched.contactType,
-            registeredAt: matched.registeredAt,
-            verified: matched.verified
-          }
-        });
-      }
-
-      return res.json({ registered: false, message: "Akun belum terdaftar. Silakan lakukan pendaftaran terlebih dahulu." });
-    } catch (err: any) {
-      console.error("Error in /api/accounts/check:", err);
-      return res.status(500).json({ registered: false, error: "Gagal mengecek akun" });
     }
   });
 
@@ -311,9 +409,9 @@ async function startServer() {
   });
 
   // Determine whether running in production mode
-  const isCompiledBundle = typeof __filename !== 'undefined' && __filename.endsWith('.cjs');
-  const hasDist = fs.existsSync(path.join(process.cwd(), 'dist', 'index.html'));
-  const isProduction = process.env.NODE_ENV === 'production' || isCompiledBundle || (hasDist && process.env.NODE_ENV !== 'development');
+  const distPath = path.resolve(process.cwd(), 'dist');
+  const hasDist = fs.existsSync(path.join(distPath, 'index.html'));
+  const isProduction = process.env.NODE_ENV === 'production' || (!process.env.NODE_ENV && hasDist);
 
   if (!isProduction) {
     // Dynamic import of Vite ensures vite is never loaded in production containers
@@ -325,47 +423,31 @@ async function startServer() {
     app.use(vite.middlewares);
     console.log("Vite development server loaded as Express middleware.");
   } else {
-    const distPath = fs.existsSync(path.join(process.cwd(), 'dist'))
-      ? path.join(process.cwd(), 'dist')
-      : path.join(__dirname, '..', 'dist');
-
     app.use(express.static(distPath));
     app.get('*', (req: Request, res: Response) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      const indexPath = path.join(distPath, 'index.html');
+      if (fs.existsSync(indexPath)) {
+        res.sendFile(indexPath);
+      } else {
+        res.status(404).send('Not Found');
+      }
     });
     console.log(`Serving static production assets from ${distPath}.`);
   }
 
-  const DEFAULT_PORT = 3000;
-  const envPort = process.env.PORT ? parseInt(process.env.PORT, 10) : null;
-
-  // 1. Always bind to port 3000 (Required for AI Studio dev container nginx proxy)
-  const defaultServer = app.listen(DEFAULT_PORT, '0.0.0.0', () => {
-    console.log(`Application server running and listening on port ${DEFAULT_PORT}`);
+  // Always bind strictly to port 3000 (Required for AI Studio dev container and Cloud Run app-container)
+  const PORT = 3000;
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Application server running and listening on port ${PORT}`);
   });
 
-  defaultServer.on('error', (err: any) => {
+  server.on('error', (err: any) => {
     if (err.code === 'EADDRINUSE') {
-      console.warn(`Port ${DEFAULT_PORT} already in use, proceeding...`);
+      console.warn(`Port ${PORT} already in use, proceeding...`);
     } else {
-      console.error(`Error on port ${DEFAULT_PORT}:`, err);
+      console.error(`Error on port ${PORT}:`, err);
     }
   });
-
-  // 2. When deployed to Cloud Run, Cloud Run requires listening on process.env.PORT (typically 8080)
-  if (envPort && envPort !== DEFAULT_PORT && !isNaN(envPort)) {
-    const cloudRunServer = app.listen(envPort, '0.0.0.0', () => {
-      console.log(`Application server also running and listening on Cloud Run PORT ${envPort}`);
-    });
-
-    cloudRunServer.on('error', (err: any) => {
-      if (err.code === 'EADDRINUSE') {
-        console.warn(`Cloud Run port ${envPort} already in use, proceeding...`);
-      } else {
-        console.error(`Error on Cloud Run port ${envPort}:`, err);
-      }
-    });
-  }
 }
 
 startServer().catch(err => {

@@ -247,7 +247,9 @@ export function KanaReading({
     setQuizAnswered(true);
     setSelectedAnswer(option);
 
-    if (option === currentQuizChar.romaji) {
+    const answerCorrect = option === currentQuizChar.romaji;
+
+    if (answerCorrect) {
       playSfx('correct');
       setIsCorrect(true);
       setQuizScore(prev => prev + 1);

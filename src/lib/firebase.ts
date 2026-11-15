@@ -46,6 +46,12 @@ interface FirestoreErrorInfo {
     userId?: string | null;
     email?: string | null;
     emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
   }
 }
 
@@ -92,19 +98,17 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
       emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo: auth.currentUser?.providerData?.map(provider => ({
+        providerId: provider.providerId,
+        email: provider.email,
+      })) || []
     },
     operationType,
     path
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-
-  // Avoid throwing a fatal uncaught exception for read/list operations that get cancelled on logout/unauthenticated
-  const isUnauthenticatedRead = (operationType === OperationType.GET || operationType === OperationType.LIST) && !auth.currentUser;
-  if (isUnauthenticatedRead) {
-    console.warn(`Firestore read/list permission denied because user is unauthenticated (handled gracefully).`);
-    return;
-  }
-
   throw new Error(JSON.stringify(errInfo));
 }
 
@@ -211,7 +215,14 @@ export const logout = async () => {
 // Helper to check if user is local, guest, or unauthenticated in Firebase
 const isLocalOrUnauthenticated = (userId: string): boolean => {
   if (!userId) return true;
-  if (userId.startsWith('local_') || userId.startsWith('guest_') || userId.startsWith('reg_')) return true;
+  if (
+    userId.startsWith('local_') ||
+    userId.startsWith('guest_') ||
+    userId.startsWith('reg_') ||
+    userId.startsWith('usr_')
+  ) {
+    return true;
+  }
   try {
     const auth = getAppAuth();
     if (!auth.currentUser || auth.currentUser.uid !== userId) return true;
@@ -219,6 +230,19 @@ const isLocalOrUnauthenticated = (userId: string): boolean => {
     return true;
   }
   return false;
+};
+
+export const isVerifiedDeveloper = (candidateUser?: FirebaseUser | null): boolean => {
+  if (!isConfigValid) return false;
+  try {
+    const auth = getAppAuth();
+    const current = auth.currentUser;
+    if (!current) return false;
+    if (candidateUser && candidateUser.uid !== current.uid) return false;
+    return current.email === 'duta070905@gmail.com' && current.emailVerified === true;
+  } catch {
+    return false;
+  }
 };
 
 // Progress Functions
@@ -327,6 +351,10 @@ export const logVisitor = async () => {
 
 export const subscribeToVisitors = (callback: (visitors: any[]) => void) => {
   const path = 'visitors';
+  if (!isVerifiedDeveloper()) {
+    callback([]);
+    return () => {};
+  }
   try {
     const db = getDb();
     const q = query(collection(db, path));
@@ -344,6 +372,7 @@ export const subscribeToVisitors = (callback: (visitors: any[]) => void) => {
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+    return () => {};
   }
 };
 
@@ -440,6 +469,11 @@ export const updateDuelShared = async (duelId: string, data: any) => {
 export const subscribeToDuel = (duelId: string, callback: (data: any) => void) => {
   const path = `duels/${duelId}`;
   try {
+    if (!isConfigValid) return () => {};
+    const auth = getAppAuth();
+    if (!auth.currentUser) {
+      return () => {};
+    }
     const db = getDb();
     return onSnapshot(doc(db, path), (snapshot) => {
       if (snapshot.exists()) {
@@ -450,6 +484,7 @@ export const subscribeToDuel = (duelId: string, callback: (data: any) => void) =
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
+    return () => {};
   }
 };
 

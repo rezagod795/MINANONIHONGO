@@ -22,6 +22,7 @@ import { JapaneseLandmarkQuizView } from './components/JapaneseLandmarkQuizView'
 import { DictionaryView } from './components/DictionaryView';
 import { ProfileView } from './components/ProfileView';
 import { LevelUpModal } from './components/LevelUpModal';
+import { BunpouHub, BunpouTab } from './components/BunpouHub';
 import { calculateProfileLevel, ProfileLevelInfo } from './lib/levelSystem';
 import { 
   loginWithGoogle, 
@@ -43,7 +44,9 @@ import {
   updatePresence,
   subscribeToPresence,
   logVisitor,
-  subscribeToVisitors
+  subscribeToVisitors,
+  isVerifiedDeveloper,
+  testConnection
 } from './lib/firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { instantAudio } from './lib/soundEngine';
@@ -192,7 +195,7 @@ export default function App() {
     });
   };
 
-  const [view, setView] = useState<'intro' | 'mode_select' | 'quiz' | 'leaderboard' | 'multiplayer' | 'duel_setup' | 'visitors' | 'flashcards' | 'sandbox' | 'dictionary' | 'time_attack' | 'listening_practice' | 'word_match' | 'kana_reading' | 'kana_writing' | 'kanji_hub'>('intro');
+  const [view, setView] = useState<'intro' | 'mode_select' | 'quiz' | 'leaderboard' | 'multiplayer' | 'duel_setup' | 'visitors' | 'flashcards' | 'sandbox' | 'dictionary' | 'time_attack' | 'listening_practice' | 'word_match' | 'kana_reading' | 'kana_writing' | 'kanji_hub' | 'bunpou'>('intro');
   // Selalu tampilkan intro loading animasi setiap aplikasi dibuka, di-refresh, atau di-restart
   const [isLoadingIntro, setIsLoadingIntro] = useState<boolean>(true);
   
@@ -276,6 +279,12 @@ export default function App() {
     setIsLoggedIn(true);
     try {
       sessionStorage.setItem('minanihongo_session_logged_in', 'true');
+      localStorage.setItem('minanihongo_registered_user', JSON.stringify(profile));
+      localStorage.setItem('minanihongo_registered_name', profile.name);
+      if (typeof profile.xp === 'number') {
+        setUserXp(profile.xp);
+        localStorage.setItem('minanihongo_user_xp', String(profile.xp));
+      }
     } catch {}
 
     const localUser = {
@@ -347,12 +356,42 @@ export default function App() {
       return null;
     }
   });
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+
+  const isRealFirebaseUser = useMemo(() => {
+    if (!authReady || !firebaseUser || !user) return false;
+    if (user.uid !== firebaseUser.uid) return false;
+    return (
+      !user.uid.startsWith('local_') &&
+      !user.uid.startsWith('guest_') &&
+      !user.uid.startsWith('reg_') &&
+      !user.uid.startsWith('usr_')
+    );
+  }, [authReady, firebaseUser, user]);
+
+  const isVerifiedAdmin = useMemo(() => {
+    if (!isRealFirebaseUser || !firebaseUser) return false;
+    return firebaseUser.email === 'duta070905@gmail.com' && firebaseUser.emailVerified === true;
+  }, [isRealFirebaseUser, firebaseUser]);
 
   const handleLogout = async () => {
     try {
+      if (registeredUser && registeredUser.verified !== false && !String(registeredUser.id || '').startsWith('guest_')) {
+        fetch('/api/accounts/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(registeredUser),
+        }).catch(() => {});
+      }
       localStorage.removeItem('minanihongo_local_user');
+      localStorage.removeItem('minanihongo_registered_user');
       localStorage.removeItem('minanihongo_saved_login_password');
       sessionStorage.removeItem('minanihongo_session_logged_in');
+      setFirebaseUser(null);
+      setVisitors([]);
+      setActiveUsers([]);
+      setRegisteredUser(null);
       setUser(null);
       setIsLoggedIn(false);
       switchView('intro');
@@ -464,6 +503,7 @@ export default function App() {
   const [activeKanjiTierFilter, setActiveKanjiTierFilter] = useState<'all' | 'nyuumon' | 'shokyuu1' | 'shokyuu2'>('all');
   const [kanjiHubInitialTab, setKanjiHubInitialTab] = useState<'quiz' | 'flashcards' | 'dictionary' | 'practice_write'>('quiz');
   const [initialKanaScript, setInitialKanaScript] = useState<'hiragana' | 'katakana'>('hiragana');
+  const [bunpouInitialTab, setBunpouInitialTab] = useState<BunpouTab>('grammar');
   const [flashcardKnownCount, setFlashcardKnownCount] = useState<Record<string, 'known' | 'unknown'>>({});
 
   const triggerScorePopup = (type: 'single' | 'p1' | 'p2' | 'remote-self') => {
@@ -517,6 +557,18 @@ export default function App() {
           if (!curr) return curr;
           const updated = { ...curr, xp: nextXp, profileLevel: newInfo.level };
           localStorage.setItem('minanihongo_registered_user', JSON.stringify(updated));
+          if (updated.verified !== false && !String(updated.id || '').startsWith('guest_')) {
+            fetch('/api/accounts/update', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contact: updated.contact,
+                contactType: updated.contactType,
+                xp: nextXp,
+                profileLevel: newInfo.level,
+              }),
+            }).catch(() => {});
+          }
           return updated;
         });
       } catch {}
@@ -974,7 +1026,8 @@ export default function App() {
       listening_practice: 'Latihan Mendengarkan Audio',
       word_match: 'Permainan Mencocokkan Kata',
       kana_reading: 'Latihan Membaca Huruf',
-      kana_writing: 'Papan Menulis Huruf'
+      kana_writing: 'Papan Menulis Huruf',
+      bunpou: 'Tata Bahasa dan Susun Kalimat'
     };
     const title = viewNames[view] || view;
     announce(`Beralih ke layar: ${title}`);
@@ -1047,7 +1100,11 @@ export default function App() {
     localStorage.setItem('minanihongo_favorites', JSON.stringify(favorites));
 
     if (user) {
-      const isLocal = user.uid.startsWith('local_') || user.uid.startsWith('guest_') || user.uid.startsWith('reg_');
+      const isLocal =
+        user.uid.startsWith('local_') ||
+        user.uid.startsWith('guest_') ||
+        user.uid.startsWith('reg_') ||
+        user.uid.startsWith('usr_');
       if (isLocal) {
         localStorage.setItem(`scores_${user.uid}`, JSON.stringify(highScores));
         localStorage.setItem(`favorites_${user.uid}`, JSON.stringify(favorites));
@@ -1068,7 +1125,7 @@ export default function App() {
             console.error("Gagal menyinkronkan progres ke akun lokal:", e);
           }
         }
-      } else if (!syncLock.current && isFirebaseConfigured()) {
+      } else if (!syncLock.current && isFirebaseConfigured() && isRealFirebaseUser) {
         saveUserProgress(user.uid, highScores, favorites)
           .then(() => {
             if (!isFirstSync.current) {
@@ -1099,11 +1156,13 @@ export default function App() {
     if (!isFirebaseConfigured()) return;
     
     logVisitor();
+    testConnection();
 
     // Catch redirect login results if any
     handleRedirectResult().then((redirectUser) => {
       if (redirectUser) {
         localStorage.removeItem('minanihongo_local_user');
+        setFirebaseUser(redirectUser);
         setUser(redirectUser);
         alert(`🎉 LOGIN GOOGLE BERHASIL!\n\nSelamat Datang kembali, ${redirectUser.displayName || redirectUser.email || "User"}!\nAkun Google Cloud Firebase Anda kini aktif terhubung.`);
       }
@@ -1133,6 +1192,8 @@ export default function App() {
     try {
       const auth = getAppAuth();
       const unsubAuth = onAuthStateChanged(auth, (u) => {
+        setFirebaseUser(u);
+        setAuthReady(true);
         if (u) {
           localStorage.removeItem('minanihongo_local_user');
           setUser(u);
@@ -1176,37 +1237,33 @@ export default function App() {
 
   // Dynamic Presence subscription based on active Firebase Authentication
   useEffect(() => {
-    if (!isFirebaseConfigured()) return;
-    
-    // Check if we have a real Firebase user (not a sandbox local user or guest)
-    const isRealCloudUser = user && !user.uid.startsWith('local_') && !user.uid.startsWith('guest_') && !user.uid.startsWith('reg_');
-    
-    if (isRealCloudUser) {
-      try {
-        const unsubPresence = subscribeToPresence((users) => {
-          const now = Date.now();
-          const seenUids = new Set<string>();
-          const filtered = users.filter(u => {
-            if (!u.lastSeen) return false;
-            const uid = u.uid || u.id;
-            if (!uid || seenUids.has(uid)) return false;
-            seenUids.add(uid);
-            const lastSeen = u.lastSeen?.toMillis ? u.lastSeen.toMillis() : 0;
-            return (now - lastSeen) < 600000;
-          });
-          setActiveUsers(filtered);
-        });
-        
-        return () => {
-          unsubPresence();
-        };
-      } catch (err) {
-        console.warn('Gagal berlangganan kehadiran online:', err);
-      }
-    } else {
+    if (!isFirebaseConfigured() || !authReady || !isRealFirebaseUser) {
       setActiveUsers([]);
+      return;
     }
-  }, [user]);
+
+    try {
+      const unsubPresence = subscribeToPresence((users) => {
+        const now = Date.now();
+        const seenUids = new Set<string>();
+        const filtered = users.filter(u => {
+          if (!u.lastSeen) return false;
+          const uid = u.uid || u.id;
+          if (!uid || seenUids.has(uid)) return false;
+          seenUids.add(uid);
+          const lastSeen = u.lastSeen?.toMillis ? u.lastSeen.toMillis() : 0;
+          return (now - lastSeen) < 600000;
+        });
+        setActiveUsers(filtered);
+      });
+      
+      return () => {
+        unsubPresence();
+      };
+    } catch (err) {
+      console.warn('Gagal berlangganan kehadiran online:', err);
+    }
+  }, [authReady, isRealFirebaseUser]);
 
   // Session Auto-Login logic for email credentials
   useEffect(() => {
@@ -1261,21 +1318,22 @@ export default function App() {
     }
   }, []);
 
-  // Developer Log Listener
+  // Developer Log Listener (Strictly gated on ready, verified Firebase admin session)
   useEffect(() => {
-    if (user?.email === 'duta070905@gmail.com') {
-      const unsubVisitors = subscribeToVisitors((data) => {
-        setVisitors(data);
-      });
-      return () => unsubVisitors();
+    if (!authReady || !isVerifiedAdmin || !isVerifiedDeveloper(firebaseUser)) {
+      setVisitors([]);
+      return;
     }
-  }, [user]);
+
+    const unsubVisitors = subscribeToVisitors((data) => {
+      setVisitors(data);
+    });
+    return () => unsubVisitors();
+  }, [authReady, isVerifiedAdmin, firebaseUser]);
 
   // Firestore Sync Listener
   useEffect(() => {
-    if (!user || !isFirebaseConfigured()) return;
-    const isLocal = user.uid.startsWith('local_') || user.uid.startsWith('guest_') || user.uid.startsWith('reg_');
-    if (isLocal) return;
+    if (!authReady || !isRealFirebaseUser || !user || !isFirebaseConfigured()) return;
 
     try {
       return subscribeToUserProgress(user.uid, (data) => {
@@ -1289,7 +1347,7 @@ export default function App() {
     } catch (err) {
       console.warn('Sync Error:', err);
     }
-  }, [user]);
+  }, [authReady, isRealFirebaseUser, user]);
 
   const playSfx = useCallback((type: keyof typeof sounds | 'levelup') => {
     if (soundEnabled) {
@@ -1301,7 +1359,7 @@ export default function App() {
 
   // Remote Duel Listener
   useEffect(() => {
-    if (!user || !isRemoteMode || !remoteDuel?.id) return;
+    if (!authReady || !isRealFirebaseUser || !user || !isRemoteMode || !remoteDuel?.id) return;
 
     try {
       return subscribeToDuel(remoteDuel.id, (data) => {
@@ -1679,6 +1737,10 @@ export default function App() {
         title = '単語マッチ';
         subtitle = 'PERMAINAN MENCOCOKKAN KATA';
         badgeType = 'game';
+      } else if (nextView === 'bunpou') {
+        title = '文法・文';
+        subtitle = 'TATA BAHASA & SUSUN KALIMAT';
+        badgeType = 'kana';
       } else if (nextView === 'mode_select' || nextView === 'intro') {
         title = 'メニュー';
         subtitle = 'KEMBALI KE MENU UTAMA';
@@ -2991,7 +3053,7 @@ export default function App() {
           display: (!isLoggedIn || isLoadingIntro) ? 'none' : 'flex',
           willChange: 'transform, opacity'
         }}
-        className={`relative w-full ${view === 'intro' || view === 'profile' ? 'max-w-full sm:max-w-[440px]' : 'max-w-[420px]'} flex items-center justify-center outline-none ${view !== 'intro' && view !== 'profile' ? 'pt-18 sm:pt-20' : ''}`}
+        className={`relative w-full ${view === 'intro' || view === 'profile' ? 'max-w-full sm:max-w-[480px]' : 'max-w-[420px]'} flex items-center justify-center outline-none ${view !== 'intro' && view !== 'profile' ? 'pt-18 sm:pt-20' : ''}`}
       >
         <AnimatePresence mode="wait" initial={false} custom={{ direction: slideDirection, effect: transitionEffect }}>
           {view === 'intro' ? (
@@ -3023,6 +3085,7 @@ export default function App() {
               view={view}
               setKanjiHubInitialTab={setKanjiHubInitialTab}
               setInitialKanaScript={setInitialKanaScript}
+              setBunpouInitialTab={setBunpouInitialTab}
               completed100Levels={completed100Levels}
               celebrateLevel100={celebrateLevel100}
             />
@@ -3047,6 +3110,18 @@ export default function App() {
                     localStorage.setItem('minanihongo_registered_user', JSON.stringify(nextProfile));
                     if (nextProfile.name) {
                       localStorage.setItem('minanihongo_registered_name', nextProfile.name);
+                    }
+                    if (nextProfile.verified !== false && !String(nextProfile.id || '').startsWith('guest_')) {
+                      fetch('/api/accounts/update', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          contact: nextProfile.contact,
+                          contactType: nextProfile.contactType,
+                          name: nextProfile.name,
+                          age: nextProfile.age,
+                        }),
+                      }).catch(() => {});
                     }
                   }
                 }}
@@ -3804,6 +3879,37 @@ export default function App() {
                 playSfx={playSfx}
                 showToast={showToast}
                 initialTab={kanjiHubInitialTab}
+              />
+            </motion.div>
+          ) : view === 'bunpou' ? (
+            <motion.div
+              key="bunpou"
+              custom={{ direction: slideDirection, effect: transitionEffect }}
+              variants={viewVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="w-full flex justify-center"
+            >
+              <BunpouHub
+                darkMode={darkMode}
+                onBack={() => switchView('intro')}
+                speakJapanese={speakJapanese}
+                playSfx={playSfx}
+                showToast={showToast}
+                initialTab={bunpouInitialTab}
+                onEarnXp={(amount) => {
+                  const res = addXp(amount);
+                  if (res.leveledUp) {
+                    setLevelUpModalData({
+                      oldLevel: res.oldLevel,
+                      newLevel: res.newLevel,
+                      levelInfo: res.info,
+                      xpEarned: res.xpEarned,
+                    });
+                    setShowLevelUpModal(true);
+                  }
+                }}
               />
             </motion.div>
           ) : view === 'time_attack' ? (

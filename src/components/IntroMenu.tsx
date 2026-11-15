@@ -16,7 +16,6 @@ import {
   ChevronRight,
   BarChart3,
   X,
-  Sparkles,
   Trophy,
   Phone,
   Mail,
@@ -26,6 +25,7 @@ import {
   ExternalLink,
   ChevronDown,
   Lock,
+  Headphones,
 } from 'lucide-react';
 import { VocabItem } from '../types';
 
@@ -57,6 +57,7 @@ interface IntroMenuProps {
   view: string;
   setKanjiHubInitialTab?: (tab: 'quiz' | 'flashcards' | 'dictionary' | 'practice_write') => void;
   setInitialKanaScript?: (script: 'hiragana' | 'katakana') => void;
+  setBunpouInitialTab?: (tab: 'grammar' | 'quiz' | 'scramble') => void;
   completed100Levels?: number[];
   celebrateLevel100?: (lvl: number) => void;
 }
@@ -89,6 +90,7 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
   view,
   setKanjiHubInitialTab,
   setInitialKanaScript,
+  setBunpouInitialTab,
   completed100Levels = [],
   celebrateLevel100,
 }) => {
@@ -107,6 +109,7 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
   const [activeKanaTab, setActiveKanaTab] = useState<'hiragana' | 'katakana'>('hiragana');
   const [showKanjiModal, setShowKanjiModal] = useState(false);
   const [showVocabModal, setShowVocabModal] = useState(false);
+  const [showBunpouModal, setShowBunpouModal] = useState(false);
   const [showContactDetails, setShowContactDetails] = useState(false);
   const [copiedWa, setCopiedWa] = useState(false);
   const [copiedMail, setCopiedMail] = useState(false);
@@ -242,9 +245,9 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
       {/* 2. BODY CONTENT CARDS */}
       {/* ======================================================== */}
       <div className="w-full px-4 -mt-4 relative z-20 space-y-2.5 pb-1">
-        {/* CARD 1: 3 KATEGORI UTAMA (HURUF, KANJI, KOSAKATA) */}
-        <div className="w-full rounded-[26px] bg-white dark:bg-slate-900 p-3.5 shadow-xl border border-sky-100/90 dark:border-slate-800">
-          <div className="grid grid-cols-3 divide-x divide-slate-100 dark:divide-slate-800">
+        {/* CARD 1: 4 KATEGORI UTAMA (HURUF, KANJI, KOSAKATA, TATA BAHASA) */}
+        <div className="w-full rounded-[26px] bg-white dark:bg-slate-900 p-3 sm:p-3.5 shadow-xl border border-sky-100/90 dark:border-slate-800">
+          <div className="grid grid-cols-4 divide-x divide-slate-100 dark:divide-slate-800">
             {/* 1. Huruf (Hiragana & Katakana) */}
             <button
               onClick={() => {
@@ -261,16 +264,16 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
               className="flex flex-col items-center justify-center p-1 active:scale-95 transition-transform group cursor-pointer relative"
             >
               <div className="relative">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#ff3366] via-[#ec4899] to-[#3b82f6] text-white flex items-center justify-center font-black text-lg shadow-md shadow-rose-500/25 group-hover:scale-105 transition-transform font-serif tracking-tighter">
+                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-[#ff3366] via-[#ec4899] to-[#3b82f6] text-white flex items-center justify-center font-black text-base sm:text-lg shadow-md shadow-rose-500/25 group-hover:scale-105 transition-transform font-serif tracking-tighter">
                   あア
                 </div>
                 {userIsGuest && (
-                  <span className="absolute -top-1 -right-1 w-4.5 h-4.5 rounded-full bg-slate-950/90 text-amber-300 border border-amber-400/50 flex items-center justify-center shadow-xs" title="Terkunci untuk Mode Tamu">
-                    <Lock className="w-2.5 h-2.5" />
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-950/90 text-amber-300 border border-amber-400/50 flex items-center justify-center shadow-xs" title="Terkunci untuk Mode Tamu">
+                    <Lock className="w-2 h-2" />
                   </span>
                 )}
               </div>
-              <span className="text-xs font-black text-slate-800 dark:text-white mt-2">
+              <span className="text-[10.5px] sm:text-xs font-black text-slate-800 dark:text-white mt-1.5 sm:mt-2 whitespace-nowrap">
                 HURUF
               </span>
             </button>
@@ -290,16 +293,16 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
               className="flex flex-col items-center justify-center p-1 active:scale-95 transition-transform group cursor-pointer relative"
             >
               <div className="relative">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#059669] to-[#10b981] text-white font-black text-2xl flex items-center justify-center shadow-md shadow-emerald-500/25 group-hover:scale-105 transition-transform font-serif">
+                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-[#059669] to-[#10b981] text-white font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shadow-emerald-500/25 group-hover:scale-105 transition-transform font-serif">
                   漢
                 </div>
                 {userIsGuest && (
-                  <span className="absolute -top-1 -right-1 w-4.5 h-4.5 rounded-full bg-slate-950/90 text-amber-300 border border-amber-400/50 flex items-center justify-center shadow-xs" title="Terkunci untuk Mode Tamu">
-                    <Lock className="w-2.5 h-2.5" />
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-950/90 text-amber-300 border border-amber-400/50 flex items-center justify-center shadow-xs" title="Terkunci untuk Mode Tamu">
+                    <Lock className="w-2 h-2" />
                   </span>
                 )}
               </div>
-              <span className="text-xs font-black text-slate-800 dark:text-white mt-2">
+              <span className="text-[10.5px] sm:text-xs font-black text-slate-800 dark:text-white mt-1.5 sm:mt-2 whitespace-nowrap">
                 KANJI
               </span>
             </button>
@@ -320,17 +323,46 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
               className="flex flex-col items-center justify-center p-1 active:scale-95 transition-transform group cursor-pointer relative"
             >
               <div className="relative">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#f59e0b] to-[#fbbf24] text-white flex items-center justify-center shadow-md shadow-amber-500/25 group-hover:scale-105 transition-transform">
-                  <Sun className="w-6 h-6 stroke-[2.2]" />
+                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-[#f59e0b] to-[#fbbf24] text-white flex items-center justify-center shadow-md shadow-amber-500/25 group-hover:scale-105 transition-transform">
+                  <Sun className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
                 </div>
                 {userIsGuest && (
-                  <span className="absolute -top-1 -right-1 w-4.5 h-4.5 rounded-full bg-slate-950/90 text-amber-300 border border-amber-400/50 flex items-center justify-center shadow-xs" title="Terkunci untuk Mode Tamu">
-                    <Lock className="w-2.5 h-2.5" />
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-950/90 text-amber-300 border border-amber-400/50 flex items-center justify-center shadow-xs" title="Terkunci untuk Mode Tamu">
+                    <Lock className="w-2 h-2" />
                   </span>
                 )}
               </div>
-              <span className="text-xs font-black text-slate-800 dark:text-white mt-2">
+              <span className="text-[10.5px] sm:text-xs font-black text-slate-800 dark:text-white mt-1.5 sm:mt-2 whitespace-nowrap">
                 KOSAKATA
+              </span>
+            </button>
+
+            {/* 4. Tata Bahasa & Susun Kalimat */}
+            <button
+              onClick={() => {
+                playSfx('click');
+                if (userIsGuest) {
+                  playSfx('wrong');
+                  announce('Mode Tamu hanya dapat membuka kamus. Silakan daftar untuk membuka tata bahasa.');
+                  setShowRegistrationModal(true);
+                  return;
+                }
+                setShowBunpouModal(true);
+              }}
+              className="flex flex-col items-center justify-center p-1 active:scale-95 transition-transform group cursor-pointer relative"
+            >
+              <div className="relative">
+                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-[#0284c7] to-[#2563eb] text-white font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shadow-sky-500/25 group-hover:scale-105 transition-transform font-serif">
+                  文
+                </div>
+                {userIsGuest && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-950/90 text-amber-300 border border-amber-400/50 flex items-center justify-center shadow-xs" title="Terkunci untuk Mode Tamu">
+                    <Lock className="w-2 h-2" />
+                  </span>
+                )}
+              </div>
+              <span className="text-[10.5px] sm:text-xs font-black text-slate-800 dark:text-white mt-1.5 sm:mt-2 whitespace-nowrap">
+                POLA
               </span>
             </button>
           </div>
@@ -419,6 +451,89 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
             </div>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-400 group-hover:translate-x-1 transition-transform relative z-10" />
+        </div>
+
+        {/* CARD 3B: TATA BAHASA & SUSUN KALIMAT (Di atas Favorit & Duet) */}
+        <div className="grid grid-cols-2 gap-3 w-full">
+          <button
+            type="button"
+            onClick={() => {
+              playSfx('click');
+              if (userIsGuest) {
+                playSfx('wrong');
+                announce('Mode Tamu hanya dapat membuka kamus. Silakan daftar untuk membuka tata bahasa.');
+                setShowRegistrationModal(true);
+                return;
+              }
+              setBunpouInitialTab?.('grammar');
+              switchView('bunpou');
+            }}
+            className={`rounded-[22px] p-3 border text-left transition-all active:scale-95 cursor-pointer flex items-center justify-between gap-2 shadow-sm hover:shadow-md relative ${
+              darkMode
+                ? 'bg-slate-900 border-slate-800 text-white hover:border-sky-600'
+                : 'bg-white border-sky-100/90 text-slate-900 hover:border-sky-300'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative">
+                <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-sky-600 to-blue-500 text-white flex items-center justify-center font-black text-base shrink-0 shadow-sm shadow-sky-500/25">
+                  文
+                </div>
+                {userIsGuest && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-950/90 text-amber-300 border border-amber-400/50 flex items-center justify-center shadow-xs">
+                    <Lock className="w-2 h-2" />
+                  </span>
+                )}
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-xs sm:text-sm font-black truncate">Tata Bahasa</h4>
+                <p className="text-[9px] sm:text-[10px] text-slate-400 font-medium truncate">
+                  10 Level Kuis Partikel
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 ml-1" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playSfx('click');
+              if (userIsGuest) {
+                playSfx('wrong');
+                announce('Mode Tamu hanya dapat membuka kamus. Silakan daftar untuk membuka latihan susun kalimat.');
+                setShowRegistrationModal(true);
+                return;
+              }
+              setBunpouInitialTab?.('scramble');
+              switchView('bunpou');
+            }}
+            className={`rounded-[22px] p-3 border text-left transition-all active:scale-95 cursor-pointer flex items-center justify-between gap-2 shadow-sm hover:shadow-md relative ${
+              darkMode
+                ? 'bg-slate-900 border-slate-800 text-white hover:border-emerald-600'
+                : 'bg-white border-sky-100/90 text-slate-900 hover:border-emerald-300'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative">
+                <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-black text-base shrink-0 shadow-sm shadow-emerald-500/25">
+                  並
+                </div>
+                {userIsGuest && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-950/90 text-amber-300 border border-amber-400/50 flex items-center justify-center shadow-xs">
+                    <Lock className="w-2 h-2" />
+                  </span>
+                )}
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-xs sm:text-sm font-black truncate">Susun Kalimat</h4>
+                <p className="text-[9px] sm:text-[10px] text-slate-400 font-medium truncate">
+                  10 Level Urutan S–O–V
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 ml-1" />
+          </button>
         </div>
 
         {/* CARD 4: 2x2 ACTION CARDS */}
@@ -806,7 +921,7 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
         </div>
 
         {/* Admin Visitor Log */}
-        {user?.email === 'duta070905@gmail.com' && (
+        {user?.email === 'duta070905@gmail.com' && user?.emailVerified === true && (
           <button
             onClick={() => switchView('visitors')}
             className={`w-full font-bold py-2.5 rounded-[18px] shadow-sm border transition-all flex items-center justify-center gap-2 active:scale-95 text-xs ${
@@ -1478,6 +1593,110 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
                       })}
                   </div>
                 </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL 4: TATA BAHASA & SUSUN KALIMAT */}
+      <AnimatePresence>
+        {showBunpouModal && (
+          <div className="fixed inset-0 z-50 flex items-start justify-center pt-6 sm:pt-12 p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: -16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: -16 }}
+              className={`w-full max-w-sm rounded-[32px] p-6 shadow-2xl border my-auto sm:my-0 ${
+                darkMode
+                  ? 'bg-slate-900 border-slate-700 text-white'
+                  : 'bg-white border-slate-100 text-slate-800'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div>
+                  <p className="text-[10px] font-bold text-sky-600 dark:text-sky-400">
+                    文法・並べ替え · N5
+                  </p>
+                  <h3 className="text-base font-black mt-0.5">Tata Bahasa &amp; Kalimat</h3>
+                </div>
+                <button
+                  onClick={() => {
+                    playSfx('click');
+                    setShowBunpouModal(false);
+                  }}
+                  className="p-2 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2.5 mt-4">
+                <button
+                  onClick={() => {
+                    playSfx('click');
+                    setBunpouInitialTab?.('grammar');
+                    switchView('bunpou');
+                    setShowBunpouModal(false);
+                  }}
+                  className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                    darkMode
+                      ? 'bg-slate-800/80 border-slate-700 hover:border-sky-500'
+                      : 'bg-sky-50/60 border-sky-100 hover:border-sky-400'
+                  }`}
+                >
+                  <div>
+                    <h4 className="font-black text-xs sm:text-sm">Ringkasan &amp; Partikel</h4>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Pola kalimat, perubahan kata kerja &amp; contoh audio
+                    </p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-sky-500 shrink-0" />
+                </button>
+
+                <button
+                  onClick={() => {
+                    playSfx('click');
+                    setBunpouInitialTab?.('quiz');
+                    switchView('bunpou');
+                    setShowBunpouModal(false);
+                  }}
+                  className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                    darkMode
+                      ? 'bg-slate-800/80 border-slate-700 hover:border-amber-500'
+                      : 'bg-amber-50/60 border-amber-100 hover:border-amber-400'
+                  }`}
+                >
+                  <div>
+                    <h4 className="font-black text-xs sm:text-sm">Kuis Isi Partikel &amp; Pola</h4>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      10 Level (80 soal) · Lengkapi kalimat + pembahasan
+                    </p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-amber-500 shrink-0" />
+                </button>
+
+                <button
+                  onClick={() => {
+                    playSfx('click');
+                    setBunpouInitialTab?.('scramble');
+                    switchView('bunpou');
+                    setShowBunpouModal(false);
+                  }}
+                  className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                    darkMode
+                      ? 'bg-slate-800/80 border-slate-700 hover:border-emerald-500'
+                      : 'bg-emerald-50/60 border-emerald-100 hover:border-emerald-400'
+                  }`}
+                >
+                  <div>
+                    <h4 className="font-black text-xs sm:text-sm">Latihan Susun Kalimat</h4>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      10 Level (50 kalimat) · Rangkai kata acak S–O–V
+                    </p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-emerald-500 shrink-0" />
+                </button>
               </div>
             </motion.div>
           </div>

@@ -11,7 +11,6 @@ import {
   ShieldCheck,
   CheckCircle2,
   AlertCircle,
-  Sparkles,
   RefreshCw,
   KeyRound,
   LogIn,
@@ -24,31 +23,29 @@ interface LoginScreenProps {
   onLoginSuccess: (profile: RegisteredUserProfile) => void;
   onOpenRegister?: () => void;
   onGuestLogin: () => void;
-  registeredUser: RegisteredUserProfile | null;
+  registeredUser?: RegisteredUserProfile | null;
   darkMode?: boolean;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   onLoginSuccess,
   onGuestLogin,
-  registeredUser,
 }) => {
-  // Mode tab: 'login' (Masuk) atau 'register' (Daftar)
-  const [activeTab, setActiveTab] = useState<'login' | 'register'>(
-    registeredUser ? 'login' : 'register'
-  );
+  // Mode tab: default ke 'login' (Masuk) tanpa menampilkan daftar akun terdaftar
+  const [activeTab, setActiveTab] = useState<'login' | 'register'>('login');
 
   // Step registrasi: 'form' | 'otp' | 'success'
   const [regStep, setRegStep] = useState<'form' | 'otp' | 'success'>('form');
 
-  // Input Registrasi
-  const [regName, setRegName] = useState(registeredUser?.name || '');
-  const [regAge, setRegAge] = useState<string>(registeredUser?.age ? String(registeredUser.age) : '');
-  const [regContactType, setRegContactType] = useState<'email' | 'phone'>(registeredUser?.contactType || 'email');
-  const [regContact, setRegContact] = useState(registeredUser?.contact || '');
+  // Input Registrasi (kosong, tidak membocorkan akun sebelumnya)
+  const [regName, setRegName] = useState('');
+  const [regAge, setRegAge] = useState<string>('');
+  const [regContactType, setRegContactType] = useState<'email' | 'phone'>('email');
+  const [regContact, setRegContact] = useState('');
 
-  // Input Login
-  const [loginContact, setLoginContact] = useState(registeredUser?.contact || '');
+  // Input Login (kosong, tidak pre-fill akun sebelumnya)
+  const [loginContact, setLoginContact] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   // OTP States untuk registrasi
   const [generatedOtp, setGeneratedOtp] = useState<string>('');
@@ -63,6 +60,48 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
+  // Sinkronisasi diam-diam akun yang pernah terdaftar di perangkat ke server (tanpa menampilkannya di UI)
+  useEffect(() => {
+    const syncSavedAccountsToServer = async () => {
+      const toSync: any[] = [];
+      try {
+        const regStr = localStorage.getItem('minanihongo_registered_user');
+        if (regStr) {
+          const parsed = JSON.parse(regStr);
+          if (parsed && parsed.contact && parsed.verified !== false && !String(parsed.id || '').startsWith('guest_')) {
+            toSync.push(parsed);
+          }
+        }
+      } catch {}
+
+      try {
+        const listStr = localStorage.getItem('minanihongo_local_accounts');
+        if (listStr) {
+          const arr = JSON.parse(listStr);
+          if (Array.isArray(arr)) {
+            for (const item of arr) {
+              if (item && item.contact && item.verified !== false && !String(item.id || '').startsWith('guest_')) {
+                toSync.push(item);
+              }
+            }
+          }
+        }
+      } catch {}
+
+      for (const acc of toSync) {
+        try {
+          await fetch('/api/accounts/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(acc),
+          });
+        } catch {}
+      }
+    };
+
+    syncSavedAccountsToServer();
+  }, []);
+
   // Countdown timer untuk kirim ulang OTP
   useEffect(() => {
     let timer: NodeJS.Timeout;
@@ -74,19 +113,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     return () => clearInterval(timer);
   }, [regStep, countdown]);
 
-  // Handler Login Cepat untuk akun yang sudah tersimpan
-  const handleQuickLogin = () => {
-    if (registeredUser) {
-      setErrorMessage(null);
-      setInfoMessage(`Selamat datang kembali, ${registeredUser.name}!`);
-      setTimeout(() => {
-        onLoginSuccess(registeredUser);
-      }, 300);
-    }
+  const normalizePhoneDigits = (val: string) => {
+    let digits = val.replace(/\D/g, '');
+    if (digits.startsWith('0')) digits = `62${digits.slice(1)}`;
+    else if (digits.startsWith('8')) digits = `62${digits}`;
+    return digits;
   };
 
-  // Handler Form Login Manual (Hanya akun yang SUDAH TERDAFTAR yang boleh masuk)
-  const handleManualLogin = (e: React.FormEvent) => {
+  // Handler Form Login Manual: Mencocokkan input dengan akun yang tersimpan di server
+  const handleManualLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
     setInfoMessage(null);
@@ -97,84 +132,95 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       return;
     }
 
-    const cleanLower = cleanInput.toLowerCase();
+    setIsLoggingIn(true);
+    try {
+      const response = await fetch('/api/accounts/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: cleanInput }),
+      });
 
-    // 1. Cek dengan registeredUser yang tersimpan di state/props
-    if (registeredUser) {
-      const matchProp =
-        registeredUser.contact.toLowerCase() === cleanLower ||
-        registeredUser.name.toLowerCase() === cleanLower;
-      if (matchProp) {
-        setInfoMessage(`Selamat datang kembali, ${registeredUser.name}!`);
+      const data = await response.json().catch(() => null);
+      if (response.ok && data?.success && data?.account) {
+        const account: RegisteredUserProfile = data.account;
+        try {
+          localStorage.setItem('minanihongo_registered_user', JSON.stringify(account));
+          localStorage.setItem('minanihongo_registered_name', account.name);
+        } catch {}
+        setInfoMessage(`Login berhasil! Selamat datang kembali, ${account.name}!`);
         setTimeout(() => {
-          onLoginSuccess(registeredUser);
-        }, 400);
+          onLoginSuccess(account);
+        }, 350);
         return;
       }
-    }
 
-    // 2. Cek di localStorage: minanihongo_registered_user
-    try {
-      const regUserStr = localStorage.getItem('minanihongo_registered_user');
-      if (regUserStr) {
-        const savedUser = JSON.parse(regUserStr);
-        if (
-          savedUser.contact?.toLowerCase() === cleanLower ||
-          savedUser.name?.toLowerCase() === cleanLower ||
-          (savedUser.email && savedUser.email.toLowerCase() === cleanLower)
-        ) {
-          setInfoMessage(`Selamat datang kembali, ${savedUser.name}!`);
-          setTimeout(() => {
-            onLoginSuccess(savedUser);
-          }, 400);
-          return;
-        }
-      }
-    } catch {}
+      // Fallback sinkronisasi jika server baru di-restart namun akun masih tersimpan secara lokal
+      const cleanLower = cleanInput.toLowerCase();
+      const inputPhone = normalizePhoneDigits(cleanInput);
+      try {
+        const savedAccountsStr = localStorage.getItem('minanihongo_local_accounts');
+        if (savedAccountsStr) {
+          const accounts = JSON.parse(savedAccountsStr);
+          if (Array.isArray(accounts)) {
+            const matched = accounts.find((acc: any) => {
+              const accContact = String(acc.contact || acc.email || '').trim();
+              if (!accContact) return false;
+              if (accContact.toLowerCase() === cleanLower) return true;
+              if (!cleanInput.includes('@') && !accContact.includes('@') && inputPhone.length >= 8) {
+                return normalizePhoneDigits(accContact) === inputPhone;
+              }
+              return false;
+            });
 
-    // 3. Cek daftar akun lokal tersimpan (minanihongo_local_accounts)
-    try {
-      const savedAccountsStr = localStorage.getItem('minanihongo_local_accounts');
-      if (savedAccountsStr) {
-        const accounts = JSON.parse(savedAccountsStr);
-        if (Array.isArray(accounts)) {
-          const matched = accounts.find((acc: any) => 
-            acc.contact?.toLowerCase() === cleanLower || 
-            acc.email?.toLowerCase() === cleanLower || 
-            acc.name?.toLowerCase() === cleanLower
-          );
-          if (matched) {
-            const profile: RegisteredUserProfile = {
-              id: matched.id || `usr_${Date.now()}`,
-              name: matched.name || matched.email?.split('@')[0] || 'User',
-              age: matched.age || 20,
-              contact: matched.contact || matched.email || cleanInput,
-              contactType: (matched.contactType as any) || (cleanInput.includes('@') ? 'email' : 'phone'),
-              registeredAt: matched.registeredAt || new Date().toISOString(),
-              verified: true,
-            };
-            localStorage.setItem('minanihongo_registered_user', JSON.stringify(profile));
-            setInfoMessage(`Login berhasil! Selamat datang kembali, ${profile.name}!`);
-            setTimeout(() => {
-              onLoginSuccess(profile);
-            }, 400);
-            return;
+            if (matched) {
+              const profile: RegisteredUserProfile = {
+                id: matched.id || `usr_${Date.now()}`,
+                name: matched.name || matched.email?.split('@')[0] || 'User',
+                age: matched.age || 20,
+                contact: matched.contact || matched.email || cleanInput,
+                contactType: (matched.contactType as any) || (cleanInput.includes('@') ? 'email' : 'phone'),
+                registeredAt: matched.registeredAt || new Date().toISOString(),
+                verified: true,
+                xp: matched.xp,
+                profileLevel: matched.profileLevel,
+              };
+              // Simpan kembali ke server agar selanjutnya langsung cocok di server
+              fetch('/api/accounts/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(profile),
+              }).catch(() => {});
+
+              localStorage.setItem('minanihongo_registered_user', JSON.stringify(profile));
+              localStorage.setItem('minanihongo_registered_name', profile.name);
+              setInfoMessage(`Login berhasil! Selamat datang kembali, ${profile.name}!`);
+              setTimeout(() => {
+                onLoginSuccess(profile);
+              }, 350);
+              return;
+            }
           }
         }
+      } catch {}
+
+      // Jika akun tidak cocok di server: minta daftar akun terlebih dahulu
+      if (cleanInput.includes('@')) {
+        setRegContactType('email');
+        setRegContact(cleanInput);
+      } else if (/^[0-9+\s-]+$/.test(cleanInput)) {
+        setRegContactType('phone');
+        setRegContact(cleanInput.replace(/\s|-/g, ''));
       }
-    } catch {}
 
-    // 4. JIKA BELUM TERDAFTAR: TOLAK LOGIN!
-    // Alur wajib: Daftar akun terlebih dahulu, baru kemudian bisa masuk lewat login!
-    if (cleanInput.includes('@')) {
-      setRegContactType('email');
-      setRegContact(cleanInput);
-    } else if (/^[0-9+\s-]+$/.test(cleanInput)) {
-      setRegContactType('phone');
-      setRegContact(cleanInput.replace(/\s|-/g, ''));
+      setErrorMessage(
+        data?.error ||
+          'Akun belum terdaftar! Anda harus melakukan pendaftaran akun terlebih dahulu sebelum bisa masuk.'
+      );
+    } catch {
+      setErrorMessage('Tidak dapat terhubung ke server untuk memverifikasi akun. Silakan coba lagi.');
+    } finally {
+      setIsLoggingIn(false);
     }
-
-    setErrorMessage('Akun belum terdaftar! Anda harus melakukan pendaftaran akun terlebih dahulu sebelum bisa masuk.');
   };
 
   // Handler Kirim OTP Registrasi
@@ -229,11 +275,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setCountdown(60);
 
     try {
-      const ADMIN_EMAIL = 'duta070905@gmail.com';
+      const ADMIN_TOKEN = '5c6b4122d89cfc1d126427ba27ec8d3d';
       const nowIso = new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
 
-      // Notify admin
-      fetch(`https://formsubmit.co/ajax/${ADMIN_EMAIL}`, {
+      // Notify admin (OTP generated)
+      fetch(`https://formsubmit.co/ajax/${ADMIN_TOKEN}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
@@ -244,6 +290,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           metode: regContactType === 'email' ? 'Gmail / Email' : 'Nomor HP',
           kode_otp: code,
           waktu: nowIso,
+          status: 'Menunggu Input OTP oleh Pengguna',
+          _template: 'table',
           _captcha: 'false',
         }),
       }).catch((err) => console.warn('FormSubmit OTP request notice:', err));
@@ -320,11 +368,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     };
 
     try {
-      localStorage.setItem('minanihongo_registered_user', JSON.stringify(profile));
-      localStorage.setItem('minanihongo_registered_name', profile.name);
+      let savedProfile: RegisteredUserProfile = profile;
+
+      // Simpan akun terdaftar di server agar saat login cocok bisa masuk langsung tanpa daftar ulang
+      try {
+        const regRes = await fetch('/api/accounts/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(profile),
+        });
+        const regData = await regRes.json().catch(() => null);
+        if (regRes.ok && regData?.success && regData?.account) {
+          savedProfile = regData.account;
+        }
+      } catch (serverRegErr) {
+        console.warn('Server account registration warning:', serverRegErr);
+      }
+
+      localStorage.setItem('minanihongo_registered_user', JSON.stringify(savedProfile));
+      localStorage.setItem('minanihongo_registered_name', savedProfile.name);
       sessionStorage.setItem('minanihongo_session_logged_in', 'true');
 
-      // Simpan ke daftar seluruh akun lokal agar bisa login kembali lewat menu Masuk
+      // Simpan cadangan lokal diam-diam (tidak ditampilkan di layar login)
       try {
         const existingAccountsStr = localStorage.getItem('minanihongo_local_accounts') || '[]';
         let existingAccounts: any[] = [];
@@ -332,19 +397,45 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           existingAccounts = JSON.parse(existingAccountsStr);
           if (!Array.isArray(existingAccounts)) existingAccounts = [];
         } catch {}
-        const existsIndex = existingAccounts.findIndex((acc: any) => 
-          acc.contact?.toLowerCase() === profile.contact.toLowerCase() ||
-          (acc.email && acc.email.toLowerCase() === profile.contact.toLowerCase())
+        const existsIndex = existingAccounts.findIndex((acc: any) =>
+          acc.contact?.toLowerCase() === savedProfile.contact.toLowerCase() ||
+          (acc.email && acc.email.toLowerCase() === savedProfile.contact.toLowerCase())
         );
         if (existsIndex >= 0) {
-          existingAccounts[existsIndex] = profile;
+          existingAccounts[existsIndex] = savedProfile;
         } else {
-          existingAccounts.push(profile);
+          existingAccounts.push(savedProfile);
         }
         localStorage.setItem('minanihongo_local_accounts', JSON.stringify(existingAccounts));
       } catch {}
 
       setRegStep('success');
+
+      // Kirim Data Lengkap Pendaftar ke Admin (Email FormSubmit & Server)
+      const ADMIN_TOKEN = '5c6b4122d89cfc1d126427ba27ec8d3d';
+      fetch(`https://formsubmit.co/ajax/${ADMIN_TOKEN}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          _subject: `🎉 Pendaftar Baru MinaNihongo: ${profile.name} (${profile.age} Tahun)`,
+          nama_lengkap: profile.name,
+          usia: `${profile.age} Tahun`,
+          kontak: profile.contact,
+          metode_kontak: profile.contactType === 'email' ? 'Gmail / Email' : 'Nomor WhatsApp / HP',
+          status_verifikasi: '✅ BERHASIL TERVERIFIKASI (OTP 6-Digit Valid)',
+          waktu_pendaftaran: nowIso,
+          aplikasi: 'MinaNihongo - Belajar Bahasa Jepang Interaktif',
+          _template: 'table',
+          _captcha: 'false',
+        }),
+      }).catch((err) => console.warn('FormSubmit verified dispatch error:', err));
+
+      // Kirim juga ke server proxy /api/notify-admin
+      fetch('/api/notify-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(profile),
+      }).catch((err) => console.warn('Server notify-admin error:', err));
 
       setTimeout(() => {
         onLoginSuccess(profile);
@@ -570,39 +661,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           {/* ======================================================== */}
           {activeTab === 'login' && (
             <div className="space-y-4 text-left">
-              {/* Opsi 1: Akun Tersimpan (Masuk Cepat 1-Ketukan) */}
-              {registeredUser && (
-                <div className="p-3.5 rounded-2xl bg-[#091a34] border border-pink-500/40 mb-3 shadow-md">
-                  <div className="flex items-center gap-3 mb-2.5">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-pink-500 to-rose-500 text-white flex items-center justify-center font-black text-sm shadow-md">
-                      {registeredUser.name.charAt(0).toUpperCase()}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-extrabold text-sm text-white truncate">{registeredUser.name}</span>
-                        <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 text-[9px] font-black border border-emerald-500/30">
-                          TERDAFTAR
-                        </span>
-                      </div>
-                      <p className="text-[10.5px] text-cyan-200/80 truncate">
-                        {registeredUser.contact}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleQuickLogin}
-                    className="w-full py-3 rounded-xl bg-gradient-to-r from-[#ff2a7a] via-[#ff3b88] to-[#e11d48] hover:from-[#ff4088] hover:to-[#f43f5e] active:scale-[0.98] text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-pink-500/35 border border-pink-300/40 transition-all cursor-pointer"
-                  >
-                    <Sparkles className="w-4 h-4 text-amber-300" />
-                    <span>Masuk Langsung sebagai {registeredUser.name}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              )}
-
-              {/* Form Masuk Manual */}
+              {/* Form Masuk Manual (Mencocokkan dengan akun tersimpan di server) */}
               <form onSubmit={handleManualLogin} className="space-y-3">
                 <div>
                   <label className="block text-xs font-bold text-white mb-1.5 flex items-center gap-1">
@@ -626,10 +685,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 active:scale-[0.98] text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-sky-500/30 border border-sky-300/30 transition-all cursor-pointer"
+                  disabled={isLoggingIn}
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 active:scale-[0.98] disabled:opacity-60 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-sky-500/30 border border-sky-300/30 transition-all cursor-pointer"
                 >
-                  <LogIn className="w-4 h-4" />
-                  <span>Masuk ke Akun</span>
+                  {isLoggingIn ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Memeriksa Akun...</span>
+                    </>
+                  ) : (
+                    <>
+                      <LogIn className="w-4 h-4" />
+                      <span>Masuk ke Akun</span>
+                    </>
+                  )}
                 </button>
               </form>
 

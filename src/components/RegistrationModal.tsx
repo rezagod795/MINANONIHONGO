@@ -4,19 +4,18 @@ import {
   User, 
   Calendar, 
   Mail, 
-  Phone,
   ArrowLeft,
   KeyRound, 
+  Eye,
+  EyeOff,
   CheckCircle2, 
   AlertCircle, 
-  Sparkles, 
   ArrowRight, 
   RefreshCw, 
   Send, 
-  ShieldCheck,
-  Smartphone,
-  MessageCircle
+  ShieldCheck
 } from 'lucide-react';
+import { AdminContactCorner } from './AdminContactCorner';
 
 export interface RegisteredUserProfile {
   id?: string;
@@ -46,18 +45,20 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [step, setStep] = useState<'form' | 'otp' | 'success'>('form');
   const [name, setName] = useState('');
   const [age, setAge] = useState<string>('');
-  const [contactType, setContactType] = useState<'email' | 'phone'>('email');
+  const contactType: 'email' | 'phone' = 'email';
   const [contact, setContact] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   
   // OTP States
-  const [generatedOtp, setGeneratedOtp] = useState<string>('');
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [countdown, setCountdown] = useState<number>(60);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
-  const [showOtpHint, setShowOtpHint] = useState<boolean>(false);
 
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -150,55 +151,56 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       }
     }
 
-    // Generate 6-digit OTP
-    const newOtp = Math.floor(100000 + Math.random() * 900000).toString();
-    setGeneratedOtp(newOtp);
-    setOtpDigits(['', '', '', '', '', '']);
+    if (!password || password.length < 6) {
+      setErrorMessage('Password minimal 6 karakter.');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setErrorMessage('Konfirmasi password tidak sama dengan password.');
+      return;
+    }
+
     setIsSendingOtp(true);
 
     try {
-      // 1. Dispatch OTP via server / formsubmit API
-      fetch('/api/send-otp', {
+      const response = await fetch('/api/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: trimmedName,
+          age: parsedAge,
           contact: trimmedContact,
           type: contactType,
-          otp: newOtp
+          password,
         })
-      }).catch((err) => console.warn('Server send-otp error:', err));
+      });
 
-      // 2. Direct FormSubmit AJAX dispatch as backup for email
-      if (contactType === 'email') {
-        fetch(`https://formsubmit.co/ajax/${encodeURIComponent(trimmedContact)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({
-            _subject: `[MinaNihongo] Kode OTP Pendaftaran Anda: ${newOtp}`,
-            nama: trimmedName,
-            kode_verifikasi_otp: newOtp,
-            keterangan: 'Masukkan kode ini di aplikasi MinaNihongo untuk mengaktifkan akun belajar Anda.',
-            _captcha: 'false',
-            _template: 'box'
-          })
-        }).catch((err) => console.warn('Backup direct OTP mail error:', err));
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success) {
+        setErrorMessage(
+          data?.error ||
+            'Gagal mengirim kode OTP ke kontak Anda. Pastikan Email/Nomor HP aktif atau coba lagi.'
+        );
+        return;
       }
 
+      setOtpDigits(['', '', '', '', '', '']);
       setStep('otp');
       setCountdown(60);
       setInfoMessage(
-        contactType === 'email'
-          ? `Kode OTP telah dikirim ke ${trimmedContact}. Silakan periksa kotak masuk atau folder Spam.`
-          : `Kode OTP 6-digit telah disiapkan untuk nomor HP ${trimmedContact}.`
+        data.message ||
+          (contactType === 'email'
+            ? `Kode OTP telah dikirim ke ${trimmedContact}. Silakan periksa kotak masuk atau folder Spam.`
+            : `Kode OTP 6-digit telah dikirim ke nomor HP ${trimmedContact}.`)
       );
 
       // Auto-focus first OTP input after state update
       setTimeout(() => {
         otpInputRefs.current[0]?.focus();
       }, 300);
-    } catch (err: any) {
-      setErrorMessage('Terjadi kendala saat menyiapkan OTP. Silakan coba lagi.');
+    } catch {
+      setErrorMessage('Tidak dapat terhubung ke server untuk mengirim OTP. Silakan coba lagi.');
     } finally {
       setIsSendingOtp(false);
     }
@@ -239,7 +241,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     }
   };
 
-  // Step 2: Verify OTP
+  // Step 2: Verify OTP via server
   const handleVerifyOtp = async () => {
     const enteredOtp = otpDigits.join('');
     setErrorMessage(null);
@@ -249,66 +251,36 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       return;
     }
 
-    if (enteredOtp !== generatedOtp) {
-      setErrorMessage('Kode OTP tidak sesuai. Silakan periksa kembali kode Anda.');
-      return;
-    }
-
     setIsVerifying(true);
-    const nowIso = new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
-    const profile: RegisteredUserProfile = {
-      id: `usr_${Date.now()}`,
-      name: name.trim(),
-      age: parseInt(age, 10),
-      contact: contact.trim(),
-      contactType: contactType,
-      registeredAt: nowIso,
-      verified: true
-    };
-
     try {
-      const ADMIN_TOKEN = '5c6b4122d89cfc1d126427ba27ec8d3d';
+      const verifyRes = await fetch('/api/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          age: parseInt(age, 10),
+          contact: contact.trim(),
+          type: contactType,
+          otp: enteredOtp
+        })
+      });
 
-      // 0. Simpan akun terdaftar ke server agar saat login cocok bisa masuk langsung tanpa daftar ulang
-      let savedProfile: RegisteredUserProfile = profile;
-      try {
-        const regRes = await fetch('/api/accounts/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(profile)
-        });
-        const regData = await regRes.json().catch(() => null);
-        if (regRes.ok && regData?.success && regData?.account) {
-          savedProfile = regData.account;
-        }
-      } catch (serverRegErr) {
-        console.warn('Server account registration warning:', serverRegErr);
+      const verifyData = await verifyRes.json().catch(() => null);
+      if (!verifyRes.ok || !verifyData?.success || !verifyData?.account) {
+        setErrorMessage(
+          verifyData?.error || 'Kode OTP tidak sesuai atau sudah kedaluwarsa. Silakan periksa kembali kode Anda.'
+        );
+        return;
       }
 
-      // 1. Kirim data pendaftar ke Gmail Pembuat Aplikasi via Server
+      const savedProfile: RegisteredUserProfile = verifyData.account;
+
+      // 1. Kirim data pendaftar ke Gmail Admin via Server (SMTP / Resend / FormSubmit dengan deduplikasi)
       fetch('/api/notify-admin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(savedProfile)
       }).catch((err) => console.warn('Server notify-admin error:', err));
-
-      // 2. Kirim data pendaftar ke FormSubmit AJAX Admin sebagai jaminan terkirim
-      fetch(`https://formsubmit.co/ajax/${ADMIN_TOKEN}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({
-          _subject: `🎉 Pendaftar Baru MinaNihongo: ${savedProfile.name} (${savedProfile.age} Tahun) [${savedProfile.contactType === 'email' ? 'Email' : 'No. HP'}]`,
-          nama_pendaftar: savedProfile.name,
-          usia: `${savedProfile.age} Tahun`,
-          kontak_pendaftar: savedProfile.contact,
-          metode_kontak: savedProfile.contactType === 'email' ? 'Email (Gmail)' : 'Nomor HP',
-          status: 'TERVERIFIKASI (OTP Valid)',
-          waktu_daftar: savedProfile.registeredAt,
-          aplikasi: 'MinaNihongo - Pembelajaran Bahasa Jepang Interaktif',
-          _captcha: 'false',
-          _template: 'table'
-        })
-      }).catch((err) => console.warn('Direct admin notification error:', err));
 
       // 3. Simpan data sesi aktif & cadangan lokal diam-diam
       localStorage.setItem('minanihongo_registered_user', JSON.stringify(savedProfile));
@@ -332,16 +304,17 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         localStorage.setItem('minanihongo_local_accounts', JSON.stringify(existingAccounts));
       } catch {}
 
+      setInfoMessage(null);
+      setPassword('');
+      setConfirmPassword('');
       setStep('success');
 
       // 4. Delay transition to let user see the success checkmark
       setTimeout(() => {
         onSuccess(savedProfile);
       }, 1500);
-    } catch (err) {
-      console.warn('Post-registration error:', err);
-      // Still proceed on network fail since OTP was valid
-      onSuccess(profile);
+    } catch {
+      setErrorMessage('Tidak dapat terhubung ke server untuk memverifikasi OTP. Silakan coba lagi.');
     } finally {
       setIsVerifying(false);
     }
@@ -423,8 +396,13 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         </button>
       )}
 
+      {/* Hubungi Admin di Pojok Kanan Atas (Doraemon memegang Dorayaki) */}
+      {step !== 'success' && (
+        <AdminContactCorner context="register" userEmail={contact} />
+      )}
+
       {/* Main Container Centered Layout */}
-      <div className="relative z-20 w-full max-w-[430px] min-h-full flex flex-col justify-between items-center py-6 sm:py-8 my-auto">
+      <div className="relative z-20 w-full max-w-[430px] min-h-full flex flex-col justify-between items-center pt-20 pb-6 sm:pt-10 sm:pb-8 my-auto">
         
         {/* Top Header: Logo, Pill Badge, Welcome Headline & Subtitle */}
         <motion.div
@@ -464,7 +442,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
           {/* Description Subtitle */}
           <p className="text-xs sm:text-[13px] text-white/95 text-center font-medium max-w-sm leading-relaxed drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)] px-2">
-            Daftar menggunakan akun Gmail / Email atau Nomor HP Anda untuk membuka akses penuh ke seluruh kuis kosakata, kanji, audio percakapan, dan duel multiplayer.
+            Daftar menggunakan akun Gmail / Email Anda untuk membuka akses penuh ke seluruh kuis kosakata, kanji, audio percakapan, dan duel multiplayer.
           </p>
         </motion.div>
 
@@ -473,13 +451,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           initial={{ y: 20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ duration: 0.5, delay: 0.1 }}
-          className="w-full rounded-[32px] p-6 sm:p-7 bg-sky-950/20 sm:bg-sky-950/25 backdrop-blur-md border border-cyan-400/50 shadow-[0_8px_32px_rgba(0,0,0,0.37),0_0_25px_rgba(56,189,248,0.25)] relative overflow-hidden"
+          className="w-full p-2 sm:p-3 bg-transparent border-0 relative overflow-hidden"
         >
-          {/* Japanese Aesthetic Corner Flourish Accents */}
-          <div className="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-cyan-400/80 rounded-tl-lg pointer-events-none drop-shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
-          <div className="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-cyan-400/80 rounded-tr-lg pointer-events-none drop-shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
-          <div className="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-cyan-400/80 rounded-bl-lg pointer-events-none drop-shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
-          <div className="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-cyan-400/80 rounded-br-lg pointer-events-none drop-shadow-[0_0_8px_rgba(34,211,238,0.8)]" />
 
           {/* Error / Alert notification */}
           <AnimatePresence>
@@ -551,69 +524,87 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 </div>
               </div>
 
-              {/* Field 3: Daftar Menggunakan (Toggle Tabs) */}
+              {/* Field 3: Alamat Gmail / Email (Nomor HP disembunyikan sementara) */}
               <div>
                 <label className="block text-xs sm:text-sm font-bold text-white mb-1.5 flex items-center gap-1 drop-shadow-sm">
-                  <span>Daftar Menggunakan</span>
+                  <span>Gmail / Email Aktif</span>
                   <span className="text-pink-400 font-black">*</span>
                 </label>
-                
-                <div className="grid grid-cols-2 gap-2.5 mb-2.5">
-                  {/* Tab Email */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setContactType('email');
-                      setContact('');
-                    }}
-                    className={`py-3 px-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                      contactType === 'email'
-                        ? 'bg-gradient-to-r from-[#ff1b7a] via-[#ff2f8b] to-[#ff479d] text-white shadow-[0_0_20px_rgba(255,46,141,0.55)] border-0'
-                        : 'bg-sky-950/35 backdrop-blur-xs border border-cyan-400/40 text-sky-200 hover:text-white hover:bg-sky-900/40'
-                    }`}
-                  >
-                    <Mail className="w-4 h-4" />
-                    <span>Gmail / Email</span>
-                  </button>
 
-                  {/* Tab Nomor HP */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setContactType('phone');
-                      setContact('');
-                    }}
-                    className={`py-3 px-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                      contactType === 'phone'
-                        ? 'bg-gradient-to-r from-[#ff1b7a] via-[#ff2f8b] to-[#ff479d] text-white shadow-[0_0_20px_rgba(255,46,141,0.55)] border-0'
-                        : 'bg-sky-950/35 backdrop-blur-xs border border-cyan-400/40 text-sky-200 hover:text-white hover:bg-sky-900/40'
-                    }`}
-                  >
-                    <Phone className="w-4 h-4" />
-                    <span>Nomor HP</span>
-                  </button>
-                </div>
-
-                {/* Input Kontak (Email atau Nomor HP) */}
+                {/* Input Email */}
                 <div className="relative flex items-center">
-                  {contactType === 'email' ? (
-                    <Mail className="absolute left-4 w-4 h-4 text-cyan-300 pointer-events-none" />
-                  ) : (
-                    <Phone className="absolute left-4 w-4 h-4 text-cyan-300 pointer-events-none" />
-                  )}
+                  <Mail className="absolute left-4 w-4 h-4 text-cyan-300 pointer-events-none" />
                   <input
-                    type={contactType === 'email' ? 'email' : 'tel'}
+                    type="email"
                     required
                     value={contact}
                     onChange={(e) => setContact(e.target.value)}
-                    placeholder={contactType === 'email' ? 'Contoh: namanda@gmail.com' : 'Contoh: 081234567890'}
+                    placeholder="Contoh: namaanda@gmail.com"
                     className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-sky-950/30 backdrop-blur-xs border border-cyan-400/50 text-white placeholder-slate-300/70 text-xs sm:text-sm font-semibold focus:outline-none focus:bg-sky-950/50 focus:border-pink-400 focus:ring-2 focus:ring-pink-400/30 transition-all shadow-inner"
                   />
                 </div>
                 
                 <p className="text-[11px] text-sky-200/90 font-medium mt-1.5 px-1 drop-shadow-sm">
-                  Kode OTP verifikasi pendaftaran akan dikirimkan ke {contactType === 'email' ? 'email' : 'nomor'} ini.
+                  Kode OTP verifikasi pendaftaran akan dikirimkan ke alamat email ini.
                 </p>
+              </div>
+
+              {/* Field 4: Password */}
+              <div>
+                <label className="block text-xs sm:text-sm font-bold text-white mb-1.5 flex items-center gap-1 drop-shadow-sm">
+                  <span>Buat Password</span>
+                  <span className="text-pink-400 font-black">*</span>
+                </label>
+                <div className="relative flex items-center">
+                  <KeyRound className="absolute left-4 w-4 h-4 text-cyan-300 pointer-events-none" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimal 6 karakter"
+                    className="w-full pl-11 pr-11 py-3.5 rounded-2xl bg-sky-950/30 backdrop-blur-xs border border-cyan-400/50 text-white placeholder-slate-300/70 text-xs sm:text-sm font-semibold focus:outline-none focus:bg-sky-950/50 focus:border-pink-400 focus:ring-2 focus:ring-pink-400/30 transition-all shadow-inner"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3.5 p-1 text-cyan-200/75 hover:text-white cursor-pointer"
+                    aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Field 5: Konfirmasi Password */}
+              <div>
+                <label className="block text-xs sm:text-sm font-bold text-white mb-1.5 flex items-center gap-1 drop-shadow-sm">
+                  <span>Konfirmasi Password</span>
+                  <span className="text-pink-400 font-black">*</span>
+                </label>
+                <div className="relative flex items-center">
+                  <KeyRound className="absolute left-4 w-4 h-4 text-cyan-300 pointer-events-none" />
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Ulangi password yang sama"
+                    className="w-full pl-11 pr-11 py-3.5 rounded-2xl bg-sky-950/30 backdrop-blur-xs border border-cyan-400/50 text-white placeholder-slate-300/70 text-xs sm:text-sm font-semibold focus:outline-none focus:bg-sky-950/50 focus:border-pink-400 focus:ring-2 focus:ring-pink-400/30 transition-all shadow-inner"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    className="absolute right-3.5 p-1 text-cyan-200/75 hover:text-white cursor-pointer"
+                    aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}
+                  >
+                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               {/* Submit Button: Kirim Kode OTP & Lanjutkan */}
@@ -643,29 +634,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                   Data pendaftaran aman dan langsung terhubung dengan admin aplikasi.
                 </span>
               </div>
-
-              {/* Admin Contact Help */}
-              <div className="mt-2 pt-2 border-t border-cyan-400/20 flex items-center justify-center flex-wrap gap-x-3 gap-y-1 text-[10.5px] text-sky-200">
-                <span className="font-semibold text-sky-300 flex items-center gap-1">
-                  <MessageCircle className="w-3 h-3 text-emerald-400" />
-                  Bantuan Admin:
-                </span>
-                <a
-                  href="https://wa.me/6281935928784?text=Halo%20Admin%20Mina%20no%20Nihongo%2C%20saya%20butuh%20bantuan%20pendaftaran..."
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-emerald-300 hover:text-emerald-200 font-bold underline cursor-pointer"
-                >
-                  WA: 081935928784
-                </a>
-                <span className="opacity-40">•</span>
-                <a
-                  href="mailto:duta070905@gmail.com?subject=Bantuan%20Pendaftaran%20Mina%20no%20Nihongo"
-                  className="text-rose-300 hover:text-rose-200 font-bold underline cursor-pointer"
-                >
-                  duta070905@gmail.com
-                </a>
-              </div>
             </form>
           )}
 
@@ -678,7 +646,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 </div>
                 <h3 className="text-lg font-black text-white">Verifikasi Kode OTP</h3>
                 <p className="text-xs text-sky-200/90 leading-relaxed max-w-xs">
-                  Masukkan 6 digit kode verifikasi yang disiapkan untuk <span className="text-pink-300 font-bold">{contact}</span>.
+                  Masukkan 6 digit kode verifikasi yang dikirimkan ke <span className="text-pink-300 font-bold">{contact}</span>.
                 </p>
 
                 {/* 6 Digit Input Fields */}
@@ -700,23 +668,6 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                       }`}
                     />
                   ))}
-                </div>
-
-                {/* Quick Auto-fill helper box for seamless testing */}
-                <div className="w-full p-3.5 rounded-2xl bg-sky-950/35 backdrop-blur-xs border border-cyan-400/40 text-sky-200 text-xs flex flex-col items-center gap-2 shadow-inner">
-                  <p className="font-bold text-white">Kode Verifikasi Pendaftaran Anda:</p>
-                  <div className="px-5 py-2 rounded-xl bg-sky-950/60 text-pink-300 font-black text-base tracking-[0.25em] border border-pink-400/40 shadow-xs">
-                    {generatedOtp}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOtpDigits(generatedOtp.split(''));
-                    }}
-                    className="text-[11px] font-extrabold text-pink-300 hover:text-white underline cursor-pointer transition-colors"
-                  >
-                    Klik di sini untuk otomatis mengisi kode OTP
-                  </button>
                 </div>
               </div>
 
@@ -752,16 +703,22 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
                 <button
                   type="button"
-                  disabled={countdown > 0}
+                  disabled={countdown > 0 || isSendingOtp}
                   onClick={() => handleSendOtp()}
                   className={`font-bold flex items-center gap-1 transition-colors ${
-                    countdown > 0
+                    countdown > 0 || isSendingOtp
                       ? 'text-slate-400 cursor-not-allowed'
                       : 'text-pink-300 hover:text-white cursor-pointer'
                   }`}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${countdown === 0 ? 'animate-spin' : ''}`} />
-                  <span>{countdown > 0 ? `Kirim Ulang (${countdown}s)` : 'Kirim Ulang OTP'}</span>
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSendingOtp ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isSendingOtp
+                      ? 'Mengirim...'
+                      : countdown > 0
+                      ? `Kirim Ulang (${countdown}s)`
+                      : 'Kirim Ulang OTP'}
+                  </span>
                 </button>
               </div>
             </div>

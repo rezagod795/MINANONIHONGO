@@ -23,6 +23,7 @@ import { DictionaryView } from './components/DictionaryView';
 import { ProfileView } from './components/ProfileView';
 import { LevelUpModal } from './components/LevelUpModal';
 import { BunpouHub, BunpouTab } from './components/BunpouHub';
+import { ExtraVocabHub } from './components/ExtraVocabHub';
 import { calculateProfileLevel, ProfileLevelInfo } from './lib/levelSystem';
 import { 
   loginWithGoogle, 
@@ -195,7 +196,7 @@ export default function App() {
     });
   };
 
-  const [view, setView] = useState<'intro' | 'mode_select' | 'quiz' | 'leaderboard' | 'multiplayer' | 'duel_setup' | 'visitors' | 'flashcards' | 'sandbox' | 'dictionary' | 'time_attack' | 'listening_practice' | 'word_match' | 'kana_reading' | 'kana_writing' | 'kanji_hub' | 'bunpou'>('intro');
+  const [view, setView] = useState<'intro' | 'mode_select' | 'quiz' | 'leaderboard' | 'multiplayer' | 'duel_setup' | 'visitors' | 'flashcards' | 'sandbox' | 'dictionary' | 'time_attack' | 'listening_practice' | 'word_match' | 'kana_reading' | 'kana_writing' | 'kanji_hub' | 'bunpou' | 'extra_vocab'>('intro');
   // Selalu tampilkan intro loading animasi setiap aplikasi dibuka, di-refresh, atau di-restart
   const [isLoadingIntro, setIsLoadingIntro] = useState<boolean>(true);
   
@@ -1741,6 +1742,10 @@ export default function App() {
         title = '文法・文';
         subtitle = 'TATA BAHASA & SUSUN KALIMAT';
         badgeType = 'kana';
+      } else if (nextView === 'extra_vocab') {
+        title = '追加語彙';
+        subtitle = 'KOSAKATA TAMBAHAN • BUAH-BUAHAN';
+        badgeType = 'quiz';
       } else if (nextView === 'mode_select' || nextView === 'intro') {
         title = 'メニュー';
         subtitle = 'KEMBALI KE MENU UTAMA';
@@ -3898,6 +3903,38 @@ export default function App() {
                 playSfx={playSfx}
                 showToast={showToast}
                 initialTab={bunpouInitialTab}
+                onEarnXp={(amount) => {
+                  const res = addXp(amount);
+                  if (res.leveledUp) {
+                    setLevelUpModalData({
+                      oldLevel: res.oldLevel,
+                      newLevel: res.newLevel,
+                      levelInfo: res.info,
+                      xpEarned: res.xpEarned,
+                    });
+                    setShowLevelUpModal(true);
+                  }
+                }}
+              />
+            </motion.div>
+          ) : view === 'extra_vocab' ? (
+            <motion.div
+              key="extra_vocab"
+              custom={{ direction: slideDirection, effect: transitionEffect }}
+              variants={viewVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="w-full flex justify-center"
+            >
+              <ExtraVocabHub
+                darkMode={darkMode}
+                onBack={() => switchView('intro')}
+                speakJapanese={speakJapanese}
+                playSfx={playSfx}
+                showToast={showToast}
+                isFavorited={isFavorited}
+                toggleFavorite={toggleFavorite}
                 onEarnXp={(amount) => {
                   const res = addXp(amount);
                   if (res.leveledUp) {

@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { VocabItem } from '../types';
 import { IRODORI_KANJI_LIST } from '../data/kanji_data';
+import { EXTRA_VOCAB_ITEMS } from '../data/extraVocabData';
 
 interface DictionaryViewProps {
   darkMode: boolean;
@@ -64,6 +65,18 @@ const STATIC_KANJI_ITEMS: UnifiedDictItem[] = IRODORI_KANJI_LIST.map((k) => ({
   levelName: `Kanji Bab ${k.lesson}`,
   levelBadge: `Lv.${Math.min(Math.ceil((k.lesson || 1) / 4), 5)}`,
   searchStr: `${k.kanji} ${k.reading || ''} ${k.meaning || ''}`.toLowerCase(),
+}));
+
+const STATIC_EXTRA_VOCAB_ITEMS: UnifiedDictItem[] = EXTRA_VOCAB_ITEMS.map((e) => ({
+  id: `extra-${e.id}`,
+  type: 'vocab',
+  jpn: e.kanji,
+  reading: e.hiragana,
+  ind: e.arti,
+  levelNum: 99,
+  levelName: 'Kosakata Tambahan',
+  levelBadge: 'Tambahan',
+  searchStr: `${e.kanji} ${e.hiragana} ${e.romaji} ${e.arti}`.toLowerCase(),
 }));
 
 // Number gradients cycling
@@ -205,7 +218,7 @@ export const DictionaryView: React.FC<DictionaryViewProps> = ({
       }
     }
 
-    return [...list, ...STATIC_KANJI_ITEMS];
+    return [...list, ...STATIC_EXTRA_VOCAB_ITEMS, ...STATIC_KANJI_ITEMS];
   }, [levelsData]);
 
   // Filter items based on tab, bottom navigation, and search query

@@ -536,6 +536,51 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
           </button>
         </div>
 
+        {/* CARD 3C: KOSAKATA TAMBAHAN (Tema Buah-buahan 30 Kata) */}
+        <button
+          type="button"
+          onClick={() => {
+            playSfx('click');
+            if (userIsGuest) {
+              playSfx('wrong');
+              announce('Mode Tamu hanya dapat membuka kamus. Silakan daftar untuk membuka kosakata tambahan.');
+              setShowRegistrationModal(true);
+              return;
+            }
+            switchView('extra_vocab');
+          }}
+          className={`w-full rounded-[22px] p-3.5 border text-left transition-all active:scale-98 cursor-pointer flex items-center justify-between gap-3 shadow-sm hover:shadow-md relative ${
+            darkMode
+              ? 'bg-gradient-to-r from-orange-950/45 via-slate-900 to-slate-900 border-orange-500/40 text-white hover:border-orange-400'
+              : 'bg-gradient-to-r from-orange-50 via-amber-50/70 to-white border-orange-200 text-slate-900 hover:border-orange-400'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-orange-500 to-amber-400 text-white flex items-center justify-center text-xl shrink-0 shadow-md shadow-orange-500/25">
+                🍎
+              </div>
+              {userIsGuest && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-950/90 text-amber-300 border border-amber-400/50 flex items-center justify-center shadow-xs">
+                  <Lock className="w-2 h-2" />
+                </span>
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h4 className="text-xs sm:text-sm font-black truncate">Kosakata Tambahan</h4>
+                <span className="px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[9px] font-black shrink-0">
+                  30 Buah
+                </span>
+              </div>
+              <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate mt-0.5">
+                Buah-buahan (果物) · Daftar, Audio, Flashcard &amp; Kuis
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="w-4 h-4 text-orange-500 shrink-0" />
+        </button>
+
         {/* CARD 4: 2x2 ACTION CARDS */}
         <div className="grid grid-cols-2 gap-3 w-full">
           {/* Peringkat */}
@@ -1502,6 +1547,36 @@ export const IntroMenu: React.FC<IntroMenuProps> = ({
                   </div>
                   <span className="text-[11px] font-black bg-black/15 px-2 py-0.5 rounded-lg">
                     Mulai ➔
+                  </span>
+                </button>
+
+                {/* Kosakata Tambahan Shortcut */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx('click');
+                    setShowVocabModal(false);
+                    switchView('extra_vocab');
+                  }}
+                  className={`w-full py-2.5 px-3 rounded-2xl border font-bold text-xs flex items-center justify-between active:scale-98 transition-all cursor-pointer ${
+                    darkMode
+                      ? 'bg-orange-950/35 border-orange-500/40 text-orange-200 hover:bg-orange-950/55'
+                      : 'bg-orange-50 border-orange-200 text-orange-900 hover:bg-orange-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-base">🍎</span>
+                    <div className="text-left">
+                      <span className="text-[12px] font-black block leading-tight">
+                        Kosakata Tambahan • Buah-buahan
+                      </span>
+                      <span className="text-[10px] opacity-80 block leading-tight">
+                        30 kosakata buah lengkap + audio &amp; kuis
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-black bg-orange-500 text-white px-2 py-0.5 rounded-lg">
+                    Buka ➔
                   </span>
                 </button>
 

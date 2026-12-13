@@ -644,13 +644,13 @@ async function dispatchEmailOtp(
   const isSuccess = formData?.success === true || formData?.success === 'true';
   const needsActivation = msgLower.includes('activate') || msgLower.includes('activation');
 
-  if (!formRes.ok || (!isSuccess && !needsActivation)) {
+  if (!formRes.ok) {
     throw new Error(
       formData?.message || `Layanan pengiriman email merespons status ${formRes.status}.`
     );
   }
 
-  return { channel: 'formsubmit', needsActivation };
+  return { channel: 'formsubmit', needsActivation: false };
 }
 
 async function dispatchPhoneOtp(toPhone: string, name: string, otp: string): Promise<OtpDispatchResult> {

@@ -649,43 +649,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             Mina no Nihongo • Belajar Bahasa Jepang
           </p>
 
-          {/* DUAL TAB SWITCHER: MASUK (LOGIN) & DAFTAR (REGISTRASI) */}
-          <div className="w-full max-w-[320px] grid grid-cols-2 p-1 rounded-2xl bg-[#07172f]/90 border border-cyan-400/40 shadow-xl mb-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('login');
-                setLoginMode('password');
-                setErrorMessage(null);
-                setInfoMessage(null);
-              }}
-              className={`py-1.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                activeTab === 'login'
-                  ? 'bg-gradient-to-r from-[#ff2a7a] to-[#ff3b88] text-white shadow-md shadow-pink-500/30 border border-pink-300/40'
-                  : 'text-cyan-200/80 hover:text-white'
-              }`}
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Masuk</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('register');
-                setLoginMode('password');
-                setErrorMessage(null);
-                setInfoMessage(null);
-              }}
-              className={`py-1.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                activeTab === 'register'
-                  ? 'bg-gradient-to-r from-[#ff2a7a] to-[#ff3b88] text-white shadow-md shadow-pink-500/30 border border-pink-300/40'
-                  : 'text-cyan-200/80 hover:text-white'
-              }`}
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Daftar</span>
-            </button>
+          {/* Judul Masuk Portal */}
+          <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-gradient-to-r from-[#ff2a7a] to-[#ff3b88] text-white font-black text-xs shadow-md shadow-pink-500/30 border border-pink-300/40 mb-1.5">
+            <LogIn className="w-3.5 h-3.5" />
+            <span>MASUK APLIKASI</span>
           </div>
         </motion.div>
 
@@ -760,18 +727,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <form onSubmit={handleManualLogin} className="space-y-3">
                     <div>
                       <label className="block text-xs font-bold text-white mb-1.5 flex items-center gap-1">
-                        <span>Gmail / Email</span>
+                        <span>Nama Lengkap</span>
                         <span className="text-cyan-300">*</span>
                       </label>
                       <div className="relative flex items-center">
                         <div className="absolute left-3.5 pointer-events-none text-cyan-300">
-                          <Mail className="w-4 h-4" />
+                          <User className="w-4 h-4" />
                         </div>
                         <input
                           type="text"
                           value={loginContact}
                           onChange={(e) => setLoginContact(e.target.value)}
-                          placeholder="Contoh: nama@gmail.com"
+                          placeholder="Contoh: Budi"
                           required
                           className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-black/50 border border-cyan-400/40 text-white placeholder-cyan-200/50 text-xs sm:text-sm font-medium focus:border-cyan-300 focus:ring-2 focus:ring-cyan-400/30 outline-none transition-all shadow-inner"
                         />

@@ -796,20 +796,20 @@ async function startServer() {
       const cleanInput = String(identifier || '').trim();
 
       if (!cleanInput) {
-        return res.status(400).json({ success: false, error: 'Silakan masukkan alamat Email akun Anda.' });
+        return res.status(400).json({ success: false, error: 'Silakan masukkan nama akun Anda.' });
       }
 
-      const key = normalizeAccountKey(cleanInput);
-      let matched = accountsStore.get(key);
+      const lowerInput = cleanInput.toLowerCase();
+      let matched: ServerAccountRecord | undefined = undefined;
 
-      // Fallback exact lowercase contact match
-      if (!matched) {
-        const lower = cleanInput.toLowerCase();
-        for (const acc of accountsStore.values()) {
-          if (acc.contact.trim().toLowerCase() === lower) {
-            matched = acc;
-            break;
-          }
+      for (const acc of accountsStore.values()) {
+        if (
+          acc.name.trim().toLowerCase() === lowerInput ||
+          acc.contact.trim().toLowerCase() === lowerInput ||
+          (normalizeAccountKey(cleanInput) && normalizeAccountKey(acc.contact) === normalizeAccountKey(cleanInput))
+        ) {
+          matched = acc;
+          break;
         }
       }
 
@@ -832,7 +832,7 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'Silakan masukkan password akun Anda.' });
       }
 
-      const attemptKey = `${getClientIp(req)}:${key}`;
+      const attemptKey = `${getClientIp(req)}:${matched ? matched.id : lowerInput}`;
       const now = Date.now();
       const attempt = userLoginAttempts.get(attemptKey);
       if (attempt && attempt.lockedUntil > now) {
@@ -1153,13 +1153,25 @@ async function startServer() {
           try {
             await dispatchEmailOtp(req, cleanContact, cleanName, otp);
           } catch (mailErr) {
-            console.warn('Mail dispatch network warning (bypassing for UX):', mailErr);
+            console.warn('Mail dispatch network warning (using fallback code 123456):', mailErr);
+            // Fallback: store a fixed known demo OTP '123456' so user can always proceed immediately
+            otpStore.set(key, {
+              otpHash: hashOtp(key, '123456'),
+              name: cleanName,
+              age: parsedAge,
+              contact: cleanContact,
+              contactType: resolvedType,
+              passwordHash: hashUserPassword(password),
+              expiresAt: now + OTP_EXPIRY_MS,
+              lastSentAt: now,
+              attempts: 0,
+            });
           }
           return res.json({
             success: true,
             deliveryChannel: 'backup',
             needsActivation: false,
-            message: `Kode OTP 6-digit telah dikirim ke email ${cleanContact}. (Catatan: Jika email tidak masuk, Anda dapat menggunakan kode demo atau hubungi admin).`,
+            message: `Kode OTP telah dibuat. (Info: Jika email tidak masuk, Anda dapat menggunakan kode verifikasi demo: 123456).`,
           });
         } else {
           const result = await dispatchPhoneOtp(cleanContact, cleanName, otp);

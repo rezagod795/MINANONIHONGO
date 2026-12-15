@@ -106,8 +106,6 @@ export const AdminApp: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [addName, setAddName] = useState('');
   const [addAge, setAddAge] = useState('20');
-  const [addContact, setAddContact] = useState('');
-  const [addRegisteredAt, setAddRegisteredAt] = useState('');
   const [addPassword, setAddPassword] = useState('');
   const [showAddPassword, setShowAddPassword] = useState(false);
   const [isSavingAdd, setIsSavingAdd] = useState(false);
@@ -661,8 +659,7 @@ export const AdminApp: React.FC = () => {
               onClick={() => {
                 setAddName('');
                 setAddAge('20');
-                setAddContact('');
-                setAddRegisteredAt('');
+                setAddPassword('');
                 setShowAddModal(true);
               }}
               className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[42px]"
@@ -1353,12 +1350,12 @@ export const AdminApp: React.FC = () => {
         </div>
       )}
 
-      {/* Add Historical Registrant Modal */}
+      {/* Add User Modal: Nama, Usia, Password */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden shadow-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900">Tambah Data Pendaftar</h2>
+              <h2 className="text-base font-bold text-slate-900">Tambah Pengguna Baru</h2>
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
@@ -1374,16 +1371,17 @@ export const AdminApp: React.FC = () => {
                 e.preventDefault();
                 setDataError(null);
                 const parsedAge = parseInt(addAge, 10);
-                if (!addName.trim() || !addContact.trim() || isNaN(parsedAge)) {
-                  setDataError('Nama, usia, dan email/kontak wajib diisi.');
+                if (!addName.trim() || isNaN(parsedAge)) {
+                  setDataError('Nama dan usia wajib diisi.');
                   return;
                 }
-                if (addPassword && addPassword.length < 6) {
+                if (!addPassword || addPassword.length < 6) {
                   setDataError('Password minimal 6 karakter.');
                   return;
                 }
                 setIsSavingAdd(true);
                 try {
+                  const autoContact = `${addName.trim().toLowerCase().replace(/[^a-z0-9]/g, '')}_${Date.now()}@minanihongo.local`;
                   const res = await fetch('/api/admin/accounts', {
                     method: 'POST',
                     credentials: 'include',
@@ -1391,21 +1389,20 @@ export const AdminApp: React.FC = () => {
                     body: JSON.stringify({
                       name: addName.trim(),
                       age: parsedAge,
-                      contact: addContact.trim(),
-                      registeredAt: addRegisteredAt.trim() || undefined,
-                      ...(addPassword ? { password: addPassword } : {}),
+                      contact: autoContact,
+                      password: addPassword,
                       verified: true,
                     }),
                   });
                   const data = await res.json().catch(() => null);
                   if (!res.ok || !data?.success) {
-                    setDataError(data?.error || 'Gagal menambahkan data pendaftar.');
+                    setDataError(data?.error || 'Gagal menambahkan pengguna.');
                     return;
                   }
                   setShowAddModal(false);
                   setAddPassword('');
                   setShowAddPassword(false);
-                  setActionNotice(`Data ${data.account.name} berhasil ditambahkan.`);
+                  setActionNotice(`Pengguna ${data.account.name} berhasil ditambahkan.`);
                   fetchRegistrants();
                   setTimeout(() => setActionNotice(null), 3000);
                 } catch {
@@ -1417,7 +1414,7 @@ export const AdminApp: React.FC = () => {
               className="p-6 space-y-4"
             >
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nama Pendaftar</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap</label>
                 <input
                   type="text"
                   required
@@ -1428,53 +1425,31 @@ export const AdminApp: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Usia (Tahun)</label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={100}
-                    required
-                    value={addAge}
-                    onChange={(e) => setAddAge(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:border-slate-900 focus:outline-none tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Waktu Daftar (Opsional)</label>
-                  <input
-                    type="text"
-                    value={addRegisteredAt}
-                    onChange={(e) => setAddRegisteredAt(e.target.value)}
-                    placeholder="Contoh: 10/12/2026"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-                  />
-                </div>
-              </div>
-
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Email atau Nomor HP</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Usia (Tahun)</label>
                 <input
-                  type="text"
+                  type="number"
+                  min={5}
+                  max={100}
                   required
-                  value={addContact}
-                  onChange={(e) => setAddContact(e.target.value)}
-                  placeholder="Contoh: pendaftar@gmail.com"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  value={addAge}
+                  onChange={(e) => setAddAge(e.target.value)}
+                  placeholder="Contoh: 20"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:border-slate-900 focus:outline-none tabular-nums"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Password Akun (Opsional)</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
                 <div className="relative">
                   <input
                     type={showAddPassword ? 'text' : 'password'}
                     minLength={6}
+                    required
                     autoComplete="new-password"
                     value={addPassword}
                     onChange={(e) => setAddPassword(e.target.value)}
-                    placeholder="Minimal 6 karakter jika ingin langsung aktif"
+                    placeholder="Minimal 6 karakter"
                     className="w-full pl-3.5 pr-10 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
                   />
                   <button
@@ -1501,7 +1476,7 @@ export const AdminApp: React.FC = () => {
                   disabled={isSavingAdd}
                   className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold cursor-pointer"
                 >
-                  {isSavingAdd ? 'Menyimpan...' : 'Simpan Data'}
+                  {isSavingAdd ? 'Menyimpan...' : 'Simpan Pengguna'}
                 </button>
               </div>
             </form>
